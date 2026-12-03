@@ -146,11 +146,28 @@ sqlite3 "$TMP_DIR/v2-only.db" <<'SQL'
 CREATE TABLE session_message (id TEXT PRIMARY KEY, session_id TEXT, time_created INTEGER, data TEXT);
 INSERT INTO session_message VALUES
   ('v1', 's1', unixepoch('2026-11-02 08:00:00', 'utc') * 1000,
-   '{"role":"assistant","tokens":{"input":7,"output":3,"cache":{"read":11,"write":0}},"model":{"id":"gpt-6-sol","providerID":"openai"}}');
+   '{"role":"assistant","tokens":{"input":7,"output":3,"cache":{"read":11,"write":0}},"model":{"id":"gpt-6-sol","providerID":"openai"}}'),
+  ('v2', 's2', unixepoch('2026-11-03 08:00:00', 'utc') * 1000,
+   '{"role":"assistant","tokens":{"input":123987654,"output":10000,"cache":{"read":100000000,"write":10001}},"model":{"id":"gpt-6-sol","providerID":"openai"}}');
 SQL
 v2_only_output=$(
   "$SCRIPT_DIR/opencode_token_stats.sh" --db "$TMP_DIR/v2-only.db" --start 2026-11-02 --end 2026-11-02
 )
 assert_contains "$v2_only_output" '总使用 Token：21'
+
+# 只有严格超过单位阈值才换算，总览和每日明细使用同一精度。
+large_output=$(
+  "$SCRIPT_DIR/opencode_token_stats.sh" --db "$TMP_DIR/v2-only.db" --start 2026-11-03 --end 2026-11-03
+)
+assert_row "$large_output" '输入 Token' '1.240 亿'
+assert_row "$large_output" '输出 Token' '10,000'
+assert_row "$large_output" '缓存读取 Token' '10000.000 万'
+assert_row "$large_output" '缓存写入 Token' '1.000 万'
+assert_contains "$large_output" '总使用 Token：2.240 亿'
+daily_row='2026-11-03[[:blank:]]+1\.240 亿[[:blank:]]+10,000[[:blank:]]+10000\.000 万[[:blank:]]+1\.000 万[[:blank:]]+2\.240 亿'
+if [[ ! "$large_output" =~ $daily_row ]]; then
+  printf '断言失败：每日明细未按相同单位和精度显示。\n' >&2
+  exit 1
+fi
 
 printf '全部测试通过。\n'

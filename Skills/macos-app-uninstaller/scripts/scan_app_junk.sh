@@ -21,6 +21,12 @@ EOF
 }
 
 die() { printf '错误：%s\n' "$*" >&2; exit 2; }
+format_size() {
+  awk -v kb="$1" 'BEGIN {
+    if (kb >= 1048576) printf "%.3f GB", kb/1048576
+    else printf "%.1f MB", kb/1024
+  }'
+}
 
 MODE=scan
 DAYS=
@@ -75,6 +81,12 @@ while IFS= read -r -d '' app; do
   identifier=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" \
     "$app/Contents/Info.plist" 2>/dev/null) || continue
   [[ -n "$identifier" ]] && INSTALLED_IDS+=("$(printf '%s' "$identifier" | tr '[:upper:]' '[:lower:]')")
+  # 主 App 中可能包含独立 Bundle ID 的辅助 App / 扩展（如 QQ 文档容器）。
+  # 只从实际 Info.plist 读取，避免把仍在使用的辅助组件误报为卸载残留。
+  while IFS= read -r -d '' nested; do
+    nested_id=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$nested" 2>/dev/null) || continue
+    [[ -n "$nested_id" ]] && INSTALLED_IDS+=("$(printf '%s' "$nested_id" | tr '[:upper:]' '[:lower:]')")
+  done < <(find "$app/Contents" -maxdepth 12 -type f -name Info.plist -print0 2>/dev/null)
 done < <(
   for root in "${APP_ROOTS[@]}"; do
     [[ -d "$root" ]] || continue
@@ -180,13 +192,13 @@ for ((i=0; i<${#CANDIDATES[@]}; i++)); do
   case "${CATEGORIES[$i]}" in
     cache) label="缓存/日志" ;;
     review) label="重要或大体积缓存/诊断（需人工核实）" ;;
-    data) label="疑似卸载残留（仅供核实）" ;;
+    data) label="待核实应用数据（未匹配应用索引，不代表已卸载）" ;;
     download) label="下载的安装包或应用（仅供核实）" ;;
   esac
-  printf '[%s] %s KB | %s\n' "$label" "${SIZES[$i]}" "${CANDIDATES[$i]}"
+  printf '[%s] %s | %s\n' "$label" "$(format_size "${SIZES[$i]}")" "${CANDIDATES[$i]}"
 done
-printf '合计 %s 项，约 %s KB（磁盘占用估算，不代表均可安全删除）。\n' \
-  "${#CANDIDATES[@]}" "$TOTAL_KB"
+printf '合计 %s 项，约 %s（磁盘占用估算，不代表均可安全删除）。\n' \
+  "${#CANDIDATES[@]}" "$(format_size "$TOTAL_KB")"
 
 if [[ "$MODE" != execute ]]; then
   echo "只读扫描完成；未删除文件。"
@@ -255,7 +267,7 @@ for i in "${TARGETS[@]}"; do
     continue
   fi
   if rm -rf -- "$path"; then
-    printf '已删除：%s KB | %s\n' "${SIZES[$i]}" "$path"
+    printf '已删除：%s | %s\n' "$(format_size "${SIZES[$i]}")" "$path"
     removed=$((removed + 1))
     removed_kb=$((removed_kb + ${SIZES[$i]}))
   else
@@ -266,10 +278,16 @@ done
 after_free="$(df -Pk "$SCAN_HOME" 2>/dev/null | awk 'NR==2 {print $4}')"
 awk -v items="$removed" -v failed="$failed" -v kb="$removed_kb" \
   -v before="$before_free" -v after="$after_free" 'BEGIN {
-  printf "完成：删除 %d 项，失败或跳过 %d 项；按目标文件估算释放 %.1f MB (%.2f GB)。\n", items, failed, kb/1024, kb/1048576
+  if (kb >= 1048576)
+    printf "完成：删除 %d 项，失败或跳过 %d 项；按目标文件估算释放 %.3f GB。\n", items, failed, kb/1048576
+  else
+    printf "完成：删除 %d 项，失败或跳过 %d 项；按目标文件估算释放 %.1f MB。\n", items, failed, kb/1024
   if (before ~ /^[0-9]+$/ && after ~ /^[0-9]+$/) {
     delta = after - before
-    printf "磁盘可用空间变化：%+.1f MB (%+.2f GB)；APFS 快照、缓存重建等可能影响此数值。\n", delta/1024, delta/1048576
+    if (delta >= 1048576 || delta <= -1048576)
+      printf "磁盘可用空间变化：%+.3f GB；APFS 快照、缓存重建等可能影响此数值。\n", delta/1048576
+    else
+      printf "磁盘可用空间变化：%+.1f MB；APFS 快照、缓存重建等可能影响此数值。\n", delta/1024
   }
 }'
 [[ "$failed" -eq 0 ]]

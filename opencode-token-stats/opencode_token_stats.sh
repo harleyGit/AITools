@@ -77,18 +77,22 @@ shift_date() {
   fi
 }
 
-# 统一格式化统计数字：大于一万时换算为“万”并保留三位小数，否则添加千位
-# 分隔符。已经以“万”结尾的文本保持原样，避免重复换算。
-# 例如：1239079 -> 123.908 万，10000 -> 10,000。
+# 统一格式化统计数字：大于一亿时用“亿”并保留三位小数，大于一万时用“万”
+# 并保留三位小数，其余数字加千位分隔符。已有“亿”或“万”后缀的文本不重复换算。
 format_number() {
   local number=${1:-0}
 
-  if [[ "$number" =~ 万[[:space:]]*$ ]]; then
+  if [[ "$number" =~ (亿|万)[[:space:]]*$ ]]; then
     printf '%s' "$number"
     return
   fi
 
   awk -v number="$number" 'BEGIN {
+    if (number > 100000000) {
+      printf "%.3f 亿", number / 100000000
+      exit
+    }
+
     if (number > 10000) {
       printf "%.3f 万", number / 10000
       exit

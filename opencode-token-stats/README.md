@@ -153,10 +153,10 @@ OPENCODE_DB_PATH="$HOME/.local/share/opencode/opencode.db" \
 类型                            Token 数量
 输入 Token                      103.533 万
 输出 Token                      7.543 万
-缓存读取 Token                  1112.832 万
+缓存读取 Token                  1.113 亿
 缓存写入 Token                  0
 输入 + 输出                     111.076 万
-包含缓存读取和写入的总处理量      1223.908 万
+包含缓存读取和写入的总处理量      1.224 亿
 
 其他数据：
 - 会话数：18

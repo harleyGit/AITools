@@ -72,6 +72,29 @@ Bundle ID：org.mozilla.firefox
 
 脚本是 `scripts/scan_app_junk.sh`，使用 macOS 自带 `/bin/bash` 3.2、`find`、`stat`、`du` 和 `PlistBuddy`，**不需要 Python、Homebrew 或管理员权限**。默认只读；任何清理都必须明确加上 `--execute`。
 
+### 非 App 专项：扫描本机超过 200 MB 的单个文件
+
+```bash
+bash scripts/scan_large_files.sh
+
+# 排除用户指定文件夹及内部所有文件，必须在遍历前排除
+bash scripts/scan_large_files.sh --exclude "$HOME/HGFiles"
+```
+
+只读扫描当前用户及常见系统目录中可访问的文件，按实际磁盘占用列终端表格，显示路径与保留原因；大于等于 1 GB 使用 GB、3 位小数。不跨挂载点、不跟随符号链接，不读取文件内容，也不写桌面日志。为防 APFS firmlink 重新进入被排除目录，不遍历 `/System/Volumes`；其他账户、系统保护的路径和外接/网络卷未覆盖。**不是删除命令**：普通文档、项目产物、安装包、系统文件及应用数据不能仅凭大小批量清除。目录的累计占用另看 `scan_large_dirs.sh`；`scan_app_junk.sh` 中“待核实应用数据”仅表示未匹配应用索引，**不是已卸载的证明**。必须核实来源和是否被仍安装的应用使用后，才能逐项交互确认清理。
+
+测试时可用 `--root /完整目录 --threshold-mb 1` 限定扫描范围；不要用测试目录的结果冒充整机结果。
+
+### 文件夹累计占用（不仅是单文件）
+
+```bash
+# 扫描当前用户主目录其余一级子目录及本机常见系统目录；
+# 从遍历前排除整个 HGFiles 子树（包括里面的代码和文档）
+bash scripts/scan_large_dirs.sh --exclude "$HOME/HGFiles"
+```
+
+按目录实际占用筛选超过 200 MB 的文件夹，并打印终端表格；不读取文件内容，不删除、不生成桌面日志。父子文件夹均可能列出，大小**相互重叠，不能求和**。`--exclude` 只支持扫描根目录本身或其**直接**子目录，拒绝无法安全跳过的更深路径；`--root /目录 --threshold-mb 1` 可对隔离夹具测试。为避免 APFS firmlink 绕过排除项，不扫描 `/System/Volumes`，只扫描 `/System/Library` 和 `/System/Applications`；仅覆盖当前用户可访问的目录、本机内置卷，受权限保护及外接/网络卷不保证覆盖。不要把目录表与单文件表相加计算可释放空间。
+
 ### 1. 只读扫描
 
 ```bash
@@ -90,7 +113,7 @@ cd /Users/huanggang/HGFiles/Code/GitHub/AISkills/macos-app-uninstaller
 ./scripts/scan_app_junk.sh --help
 ```
 
-**不带 `--days` = 全部时间**，不是默认 30 天；带 `--days N` 只列出最近 N 天没有更新的候选。报告逐项显示类别、路径和 `du` 估算占用（KB），并汇总候选大小。占用不等于一定能释放的空间。
+**不带 `--days` = 全部时间**，不是默认 30 天；带 `--days N` 只列出最近 N 天没有更新的候选。报告逐项显示类别、路径和 `du` 估算占用（MB；不小于 1 GB 时以三位小数显示 GB），并汇总候选大小。占用不等于一定能释放的空间。
 
 ### 2. 清理缓存和日志
 
@@ -105,9 +128,9 @@ cd /Users/huanggang/HGFiles/Code/GitHub/AISkills/macos-app-uninstaller
 ./scripts/scan_app_junk.sh --execute --select "$HOME/Library/Caches/com.example.app"
 ```
 
-交互终端中需输入 `DELETE` 确认；对于经你核准的普通缓存/日志，非交互环境可额外使用 `--yes`，例如 `./scripts/scan_app_junk.sh --days 90 --execute --yes`。**务必先只读查看清单**：普通缓存即使目前在使用，也可能被删除并重新生成。CocoaPods/Yarn/Homebrew 等开发依赖缓存、系统服务缓存、应用迁移缓存、诊断报告及单项不小于 256 MB 的缓存被标为“重要或大体积缓存/诊断”，**不会被普通 `--execute` 自动删除**；下载的安装包、应用副本及疑似卸载应用数据也不会自动删除。
+交互终端中需输入 `DELETE` 确认；对于经你核准的普通缓存/日志，非交互环境可额外使用 `--yes`，例如 `./scripts/scan_app_junk.sh --days 90 --execute --yes`。**务必先只读查看清单**：普通缓存即使目前在使用，也可能被删除并重新生成。CocoaPods/Yarn/Homebrew 等开发依赖缓存、系统服务缓存、应用迁移缓存、诊断报告及单项不小于 256 MB 的缓存被标为“重要或大体积缓存/诊断”，**不会被普通 `--execute` 自动删除**；下载的安装包、应用副本及未匹配应用索引的待核实数据也不会自动删除。
 
-脚本打印每个已删除路径及大小，并输出按 `du` 估算的 **MB、GB** 总量和执行前后 `df` 显示的可用空间变化。两者可能不同：APFS 快照、硬链接/克隆、正在写入的文件或应用立即重新生成缓存都会影响实际值。失败或未删除的路径不计入“已删除”。
+脚本打印每个已删除路径及大小，并输出按 `du` 估算的 **MB 或 GB** 总量和执行前后 `df` 显示的可用空间变化。两者可能不同：APFS 快照、硬链接/克隆、正在写入的文件或应用立即重新生成缓存都会影响实际值。失败或未删除的路径不计入“已删除”。
 
 实际输出示例（2026-11-23 的一次运行）：
 
@@ -156,7 +179,7 @@ cd /Users/huanggang/HGFiles/Code/GitHub/AISkills/macos-app-uninstaller
 
 ### 扫描范围、安全限制和验证
 
-- 应用索引来自 `/Applications`、`~/Applications`、`/System/Applications`、`~/Downloads` 中的 `.app/Contents/Info.plist`。
+- 应用索引来自 `/Applications`、`~/Applications`、`/System/Applications`、`~/Downloads` 中的 `.app/Contents/Info.plist`，并读取应用包内辅助组件的 `Info.plist`；匹配不到只表示无法确认归属，不证明已经卸载。
 - 缓存与日志只扫描当前用户 `~/Library/Caches` 和 `~/Library/Logs` 的**顶层项目**；不会清理 `com.apple.*`、`org.freedesktop.*` 项。其他系统服务缓存、重要开发缓存及大体积缓存仍会列出供核实，但默认不删。
 - 不扫描其他账号、整块磁盘、`/Library` 系统目录、用户文稿、项目代码或主目录中的隐藏文件；因此不能保证找出所有残留。
 - 跳过符号链接。删除前复查路径是否仍在限定目录、是否变更；权限不足时跳过并报告失败，不自动提权。
