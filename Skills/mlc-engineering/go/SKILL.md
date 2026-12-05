@@ -11,6 +11,7 @@ description: 当任务涉及 Go 开发、HTTP/RPC、并发、数据访问、消�
 
 | 任务 | 专题 |
 | --- | --- |
+| 高并发架构、长连接容量、热点扇出、亿级数据选型 | [架构与容量设计](../common/architecture/SKILL.md)，先算瓶颈再选下列专题 |
 | 业务逻辑、错误、context、模型、性能 | [development](development/SKILL.md) |
 | HTTP/RPC、DTO、鉴权、幂等、限流 | [api](api/SKILL.md) |
 | goroutine、channel、锁、工作池、退出 | [concurrency](concurrency/SKILL.md) |

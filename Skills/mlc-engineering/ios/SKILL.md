@@ -1,6 +1,6 @@
 ---
 name: ios
-description: 当任务涉及 iOS、UIKit、Swift、Objective-C 混编、SnapKit、Frame layout、Xcode 工程、并发或生命周期时使用。
+description: 当任务涉及 iOS、UIKit、Swift、Objective-C 混编、SnapKit、Frame layout、Xcode 工程、并发、生命周期、滚动性能或弱网恢复时使用。
 ---
 
 # iOS 与 Swift 专项规则
@@ -26,9 +26,10 @@ description: 当任务涉及 iOS、UIKit、Swift、Objective-C 混编、SnapKit�
 - 异步任务检查取消、错误传播和过期结果覆盖；请求、任务、计时器和观察者在适当生命周期取消或移除。
 - 只有在生命周期确实安全时使用 `[unowned self]`，否则按需使用 `[weak self]` 并定义对象释放后的行为。
 - 无副作用的简单派生状态优先用计算属性；复杂、有明显开销或需显式执行的逻辑使用方法。
+- 长列表限制预取并发和解码图片尺寸；cell 复用时取消旧任务，回调按业务 ID 核对归属。弱网切换或回前台后按协议游标补读、去重；跨端重试预算见[架构设计](../common/architecture/SKILL.md)。
 
 ## 验证
-- 按项目 `AGENTS.md` 选择设备和工具。
+- 按项目 `AGENTS.md` 选择代表性低配真机，区分冷启动到可交互、连续滚动卡顿与峰值内存；用 Instruments 的 Time Profiler、Animation Hitches 或 Allocations 对照同一场景前后值，记录机型、系统和网络。
 - 核对 workspace、scheme、Testables/TestPlans 和签名；通用 iOS 目标的编译不等于具体设备运行或 XCTest 执行。
 - 在 `testing` 流程下重点验证 Objective-C/Swift 类型与错误映射、页面退出后的释放、异步取消和 UI 回调线程；性能问题用 Instruments 等实际测量定位。
 - 构建时区分既有、工具链和本次变更的 warning，避免引入新 warning，不为清零做无关修改。
