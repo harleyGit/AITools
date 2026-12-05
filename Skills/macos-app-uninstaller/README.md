@@ -1,51 +1,54 @@
 # macOS 通用软件卸载器
 
-根据软件的真实应用包和 Bundle ID，清理应用本体及 macOS 常见残留数据。适用于大多数以 `.app` 形式安装的软件。
+根据实际应用包或已核实的 Bundle ID 卸载应用。**默认完整清理已识别的应用专属数据**：设置、数据库、应用自身的备份、缓存和日志都会永久删除，不经过废纸篓。`.app` 已被 Homebrew 等工具卸载后，也可以单独清理残留。
 
-## 直接输入软件名并自动清理
+## 预览、卸载与复查
 
 ```bash
-cd /Users/huanggang/HGFiles/Code/GitHub/AISkills/macos-app-uninstaller
-./scripts/uninstall_macos_app.sh "Visual Studio Code"
+cd /Users/ganghuang/HGFiles/GitHub/AITools/Skills/macos-app-uninstaller
+
+# 先预览将永久删除的路径
+./scripts/uninstall_macos_app.sh --dry-run "cc-switch"
+
+# 核对路径并备份仍需要的数据后执行
+./scripts/uninstall_macos_app.sh "cc-switch"
+
+# 如需再次手动核对
+./scripts/uninstall_macos_app.sh --dry-run "cc-switch"
 ```
 
-也可以传入应用路径：
+也可以传入软件名或应用路径；不传名称时会提示输入：
 
 ```bash
-./scripts/uninstall_macos_app.sh "Firefox"
-
+./scripts/uninstall_macos_app.sh --dry-run "/Applications/Firefox.app"
 ./scripts/uninstall_macos_app.sh "/Applications/Firefox.app"
+./scripts/uninstall_macos_app.sh --dry-run
 ```
 
-不传名称时，脚本会提示输入：
+`--dry-run` 不修改文件。旧命令中的 `--purge-data` 仍可用，效果与默认相同。实际删除后会按同一规则复查；存在已识别但未删除的残留（例如权限不足、符号链接或后台进程重新写入）时会列出路径并返回非零状态。
+
+## 已用 Homebrew 卸载，单独清理残留
 
 ```bash
-./scripts/uninstall_macos_app.sh
+# CC Switch：默认删除整个 ~/.cc-switch 及已识别的 Library 残留
+./scripts/uninstall_macos_app.sh --dry-run "cc-switch"
+./scripts/uninstall_macos_app.sh "cc-switch"
+
+# 其他已卸载的软件：用已核实的 Bundle ID 同样执行完整清理
+./scripts/uninstall_macos_app.sh --dry-run --bundle-id com.example.app
+./scripts/uninstall_macos_app.sh --bundle-id com.example.app
 ```
 
-示例交互：
+`com.example.app` 是占位示例。对未内置规则的应用，建议直接用此脚本卸载：有 `.app` 时可以读取应用名称和辅助组件 ID。若先用 Homebrew 卸载，请先从预览记下 Bundle ID；只传 ID 时不会推测原应用名称或子组件。
 
-```text
-请输入要卸载的软件名或 .app 路径：Firefox
-已识别：Firefox
-Bundle ID：org.mozilla.firefox
-```
+脚本运行时无需 Homebrew 或联网，也不会调用 `brew uninstall --zap`。如果标准应用目录中还有匹配的 `.app`，按名称运行会卸载它；`--bundle-id` 会拒绝仍能找到应用的情况。需要注销 Homebrew 的安装记录时，先用 Homebrew 卸载应用，再用脚本清理剩余数据。
 
-## 仅预览、不删除
+### 已核实的应用专属路径
 
-```bash
-./scripts/uninstall_macos_app.sh --dry-run "Firefox"
-```
-
-## 脚本会自动：
-- 查找软件 .app
-- 读取真实 Bundle ID
-- 停止关联进程和启动项
-- 清理缓存、日志、偏好设置、容器和 Application Support
-- 清理 LaunchAgent、LaunchDaemon 和辅助程序
-- 删除应用本体
-- 遇到系统文件时弹出 macOS 管理员授权窗口
-- 密码由 macOS 处理，脚本不会读取或保存
+| 应用 | 额外清理路径 | 保留 |
+| --- | --- | --- |
+| [CC Switch](https://formulae.brew.sh/cask/cc-switch)（`cc-switch`、`CC Switch`、`ccswitch`） | 整个 `~/.cc-switch`，含供应商设置、数据库、技能和备份 | `~/.codex`、`~/.claude`、`~/.gemini` 等其他工具配置 |
+| [Visual Studio Code 正式版](https://code.visualstudio.com/docs/setup/uninstall#_clean-uninstall)（`visual-studio-code`、`Visual Studio Code`、`VS Code`） | `~/.vscode`、`~/Library/Application Support/Code` | `~/.vscode-shared`、Insiders 数据、项目目录内的 `.vscode` |
 
 ## 权限提示
 
@@ -54,19 +57,26 @@ Bundle ID：org.mozilla.firefox
 ## 清理范围
 
 - 应用 `.app`
-- `Application Support`
+- `Application Support` 中确认为该应用的数据，含其中的数据库、设置和本地备份
 - `Caches`
 - `Preferences`
 - `HTTPStorages`、`WebKit`
 - `Saved Application State`
-- 沙盒 `Containers`
+- 沙盒 `Containers`、`Application Scripts`
 - 应用包内同一 Bundle ID 命名空间下的辅助程序数据
 - Cookies、ByHost 偏好和诊断报告
 - 日志和崩溃报告
 - 用户及系统 LaunchAgent/LaunchDaemon
 - PrivilegedHelperTools 中与 Bundle ID 明确关联的辅助程序
+- 主目录里以 Bundle ID 精确命名的 `~/.<Bundle ID>`、`~/.config/<Bundle ID>`、`~/.cache/<Bundle ID>`、`~/.local/share/<Bundle ID>`、`~/.local/state/<Bundle ID>`（不从 `com.apple.*` 系统 ID 推导）
 
-脚本不会删除“文稿”“下载”等目录中的普通用户文件。
+清理范围限于当前用户、标准系统目录及已核实的应用专属路径，不追踪符号链接指向的数据，不按关键词猜测隐藏目录。自定义位置、共享容器、钥匙串、云端同步、Time Machine 或系统历史记录不在范围内，因此不能保证整台 Mac 如同从未安装过。普通文稿、下载文件及其他软件数据不属于卸载目标。
+
+回归测试仅操作新建的临时目录：
+
+```bash
+/bin/bash tests/test_uninstall_macos_app.sh
+```
 
 ## 磁盘扫描与残留清理（独立 Shell 脚本）
 
