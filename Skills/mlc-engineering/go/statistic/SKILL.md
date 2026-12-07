@@ -5,7 +5,7 @@ description: 仅在 MLC_GO 的 statistic 消费者、视频统计、Redis genera
 
 # MLC 统计链路
 
-项目不变量以根 `AGENTS.md` 的 Statistic 约束为准，不另存默认配置；通用安全与验证见 [Go 入口](../SKILL.md) 和 [测试](../../common/testing/SKILL.md)。以下路径相对 MLC_GO 根目录，配置与协议须核对当前实现。
+项目不变量以根 `AGENTS.md` 的 Statistic 约束为准，不另存默认配置。按 [Go 入口](../SKILL.md) 启用适用通用模块；以下路径相对 MLC_GO 根目录。
 
 ## 链路核对
 1. 阅读 `internal/consumer/statistic/hg_statistic_consumer.go` 及同目录 `hg_redis_counter.go`、`hg_reconciler.go`，追踪消费、错误传播、分片、水位和对账。

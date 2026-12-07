@@ -1,15 +1,16 @@
 ---
 name: theme-color
-description: 当进行 Web 或 iOS UI、主题、组件配色、颜色 token、深浅色模式或品牌视觉设计时使用，统一遵循 MLC 主题色彩规范。
+description: 仅用于 MLC Web/iOS 的品牌色、主题 token 和明暗模式；通用选色与无障碍使用 dev_general_skill。
 ---
 
 # MLC 主题色与明暗模式
 
 ## 先查项目主题
 
-- 从现有主题入口找到品牌原色、语义 token 和交互状态。业务组件、图表及已使用的 UI 库都从同一主题源映射，不在组件内写品牌 HEX 或为局部配色新增 Provider、依赖。
+按 [MLC 框架接入](../README.md#加载公共框架)启用 [`general.theme`](../../dev_general_skill/modules/theme/MODULE.md)（`theme_task`），再选用下列品牌规则。
+
 - MLC_React 优先用 `HGThemeUtils.getCssVar(token)` 获取全局 CSS 变量名，再用 `var(...)`；预览页变量名不能当作全局名，例如 `priceRed` 的全局名是 `--hg-color-price-red`，`warning` 是 `--color-warning`。不为此引入 Ant Design。
-- iOS 沿用项目的动态语义色或 Asset Catalog 明暗变体，核对实际容器与 trait 变化。仅在需要搭建客户端 React 主题时读 [CSS 与 ThemeProvider 示例](references/react-theme-example.md)；SSR 应使用项目现有的首屏主题初始化，不直接复制浏览器示例。
+- 仅需理解 MLC 色板在客户端 React 中的映射时读 [CSS 与 ThemeProvider 示例](references/react-theme-example.md)；示例不是新增主题入口，也不是色表的定义源。
 
 ## 品牌与组件
 
@@ -43,5 +44,4 @@ description: 当进行 Web 或 iOS UI、主题、组件配色、颜色 token、�
 
 ## 验收
 
-- 在浅色、深色和跟随系统下复核实际渲染的默认、hover、active、focus、选中及禁用状态，覆盖表格、弹窗和图表。跟随系统时核对切换；手动选择时核对系统切换不会覆盖它。
-- 按 WCAG AA 常用阈值核对实际前景、背景和叠加效果：普通文本至少 `4.5:1`、大文本 `3:1`，用于识别控件或状态的必要非文字视觉信息通常至少 `3:1`（按适用条款）。浅色主蓝上的白色小字不一定达标，优先采用已有更深状态 token，不擅改品牌基准。检查键盘焦点可见、错误和涨跌不是只靠颜色表达。
+- 按 `general.theme` 验收表格、弹层、图表以及涨跌状态。浅色主蓝上的白色小字不一定达标，优先采用已有更深状态 token，不擅改品牌基准。

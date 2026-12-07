@@ -1,0 +1,15 @@
+schema_version: "1.0.0"
+skill:
+  name: my-skill
+  version: "1.0.0"
+framework:
+  name: dev_general_skill
+  version: ">=1.0.0 <2.0.0"
+# 强制模块隐式继承；只追加所需的可选能力或显式版本约束。
+modules:
+  - id: general.code-review
+    version: "^1.0.0"
+policy:
+  inherit_global: true
+  allow_required_override: false
+  validate_before_completion: true

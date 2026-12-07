@@ -1,0 +1,2 @@
+# WHAT: 模拟向禁用后缀写入数据；HOW: 将普通格式化输出重定向到指定扩展名；WHY: 校验器不能只检查已存在的文件。
+printf '静态测试数据\n' >"$fixture_dir/output.py"

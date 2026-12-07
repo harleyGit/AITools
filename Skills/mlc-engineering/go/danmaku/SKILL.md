@@ -5,7 +5,7 @@ description: 仅在 MLC_GO 视频弹幕 video_danmaku、danmaku 消费者、Outb
 
 # MLC 弹幕链路
 
-项目不变量以根 `AGENTS.md` 的 Danmaku 约束为准，不另存默认配置；通用安全与验证见 [Go 入口](../SKILL.md) 和 [测试](../../common/testing/SKILL.md)。以下路径相对 MLC_GO 根目录。
+项目不变量以根 `AGENTS.md` 的 Danmaku 约束为准，不另存默认配置。按 [Go 入口](../SKILL.md) 启用适用通用模块；以下路径相对 MLC_GO 根目录。
 
 ## 链路核对
 1. 阅读 `internal/modules/video_danmaku/service/hg_video_danmaku_service.go`、`internal/modules/video_danmaku/repository/hg_video_danmaku_repository.go` 和 `internal/consumer/danmaku/hg_danmaku_consumer.go`，追踪事务、Outbox、广播、存储及 offset 提交。

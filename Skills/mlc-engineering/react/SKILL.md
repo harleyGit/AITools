@@ -1,75 +1,18 @@
 ---
 name: react
-description: 当新增或修改 React 页面、组件、状态流、路由、请求及交互，或排查首屏、长列表、实时更新、渲染与副作用问题时触发。
+description: MLC_React 定制入口；处理 JSX/JSDoc、HG 组件、后端接口对接或主题，其他 React 项目使用 dev_general_skill。
 ---
 
-# React 实施流程
+# MLC_React
 
-## 适用与协作
-- 先读取目标项目 `AGENTS.md`，版本、目录、命名、组件形态及 UI 库禁令以其为准。
-- 通用方法按需引用 `common/` 下的 `engineering-workflow`、`security`、`testing`、`code-review`。回复遵循 [output](../common/output/SKILL.md)。
-- 涉及配色、主题 token 或明暗模式时使用 [theme-color](../theme-color/SKILL.md)，沿用项目现有主题入口。
+确认目标项目 `AGENTS.md` 与实际版本。按 [MLC 框架接入](../README.md#加载公共框架)启用 [`general.react`](../../dev_general_skill/modules/react/MODULE.md)（`react_task`）及 [项目附加规则](../policies/project-development.md)；配色另读 [MLC 主题](../theme-color/SKILL.md)。
 
-## 1. 核查既有模式
-- 阅读页面入口、组件树、状态来源、请求封装、样式及测试；确认 React 版本、构建脚本、类型体系和 React Compiler 配置。
-- 沿用组件形态和当前版本支持的 API，不为追新迁移框架或组件库；类组件需要 Hook 路由能力时使用已有适配器，不绕过 Hook 调用规则。
+## 项目组件契约
 
-## 2. 保持状态与契约清晰
-- 明确状态所有者和数据单向流动，避免重复存储可直接推导的数据。
-- 保持 props、交互及页面、VM、请求层边界；仅按职责或复用需要拆分组件，类组件复杂 JSX 可拆为 `renderXxx()`。
-- 列表使用稳定业务标识作为 key，核对重排和局部状态是否保持正确。
-- 状态更新保持不可变，依赖旧值时使用函数式更新；类组件不要直接修改 `this.state` 或假设 `setState` 后立即可读，并核对事件回调的 `this` 绑定。
+- 使用 JavaScript/JSX，不能引入或改写为 TypeScript、TSX 或 `.d.ts`。用命名 JSDoc typedef、`@returns` / `@type` 支持跳转；JSX 无法定位嵌套配置时，在组件目录增加 `hg_xxx_contract.js`，从中导出字段默认值和不改写入参的辅助函数。
+- 对受影响的声明写中文注释，覆盖类组件 state、实例/静态字段，以及函数组件的 state、ref、局部值、派生值和参数；解构逐字段说明或引用已有字段注释。不另抄默认值，注明适用的单位、初值、空值、枚举和生命周期。
 
-### 变量与默认 props 注释（类组件、函数组件均适用）
-- 在受影响的字段、参数和变量声明处写中文注释（类组件 state、实例/静态字段，函数组件 state、ref、局部和派生值均适用）。解构逐字段说明，必要时引用已有字段注释；说明用途及适用的单位、初值、空值、枚举和生命周期，不另抄一份默认值。
-- 新增组件、修改组件功能或新增公开 prop 时，按项目 React 版本在单一入口维护公开默认值：类组件用顶部 `static defaultProps`，函数组件用参数解构；不要分散到 `render()`、事件或多处 `||` / `??`。收敛本次触及的 props，不迁移组件形态或改动无关组件。
-- 调用方可从 JSX 查到 props 契约：用途、单位、允许值、缺省和显式空值行为。必需或路由注入的 prop 注明来源和无默认值；不为文档增加空回调或改变受控语义，例如缺省 `value` 应保持 `undefined` 时不改为空字符串。
-- 对象、数组的嵌套配置及回调参数使用可跳转的命名类型，不用 `Array<Object>` / `any`；标明字段默认值、空值、候选值及优先级。调整通用组件公开 API 时顺带核对同类配置型组件，文档与实现同步，不虚构未支持的属性。
-- MLC_React 使用 JavaScript/JSX，不能引入或改写为 TypeScript、TSX 或 `.d.ts`。用命名 JSDoc typedef、`@returns` / `@type` 支持跳转；若 JSX 无法定位嵌套配置，在组件目录增加 `hg_xxx_contract.js`，从中导出字段默认值和不改写入参的配置辅助函数，供业务页面声明配置。其他项目以自身语言与类型契约为准。
+## 对接与占位
 
-```jsx
-class HGWalletPage extends React.Component {
-  static defaultProps = {
-    hgPreview: false, // 默认展示完整记录页；true 时仅展示最近记录预览。
-  };
-  state = {
-    hgBalance: null, // M币余额，保留服务端十进制字符串；null 表示尚未获取。
-    hgBalanceError: "", // 余额查询错误文案；空字符串表示没有错误。
-  };
-  hgRequest = null; // 当前请求身份标记；尚未请求或卸载后为 null，用于丢弃旧响应。
-}
-
-function HGWalletSummary({
-  hgTitle = "我的钱包", // 标题缺省为“我的钱包”，允许调用方按展示场景覆盖。
-  hgBalance = null, // M币余额字符串；默认 null 表示尚未获取，不等同于零余额。
-}) {
-  // 展示用余额文本；尚未获取时显示占位符，不参与金额运算。
-  const hgBalanceText = hgBalance ?? "--";
-  return <p>{hgTitle}：{hgBalanceText} M币</p>;
-}
-```
-
-## 3. 管理副作用与异步
-- 将用户事件处理与外部系统同步分开，不为纯计算添加 Effect。
-- 使用 Hook 时遵守调用规则，核对依赖、闭包读取和清理函数。
-- 类组件核对生命周期配对；`componentDidUpdate` 仅在相关 props/state 变化时同步，避免无条件 `setState` 循环。
-- 请求、订阅和计时器在卸载或依赖变化时清理，处理取消、竞态及过期结果覆盖。
-- 检查重复挂载或重复触发下的行为，不以禁用开发检查掩盖副作用缺陷。
-- 签名、鉴权和错误处理沿用请求层，不在组件内另造协议。
-- 对接新增或修改的 MLC_GO 接口时，依照 [Go API 的返回码规则](../go/api/SKILL.md) 先查 `MLC_GO/internal/response/`，对齐 HTTP 状态、业务码、旧协议兼容和安全提示。页面按稳定业务码或错误键给出可执行反馈，以 HTTP 状态兜底，不按服务端文案分支。
-
-## 4. 按证据优化
-- 先确认慢路径与渲染成本，再决定是否调整状态位置、拆分组件或引入缓存。
-- 不默认添加 `useMemo` 或 `useCallback`，遵循项目编译器和性能策略。
-- 仅在版本支持且能解决具体交互问题时考虑并发更新或延迟值等 API。
-- 优化后检查依赖和状态一致性，避免为减少渲染引入陈旧数据。
-- 首屏慢先用浏览器 Performance/Network 区分首字节、资源下载与主线程长任务，再用 React Profiler 查昂贵提交。按路由、设备和网络看真实用户 LCP（最大内容绘制）、INP（交互延迟）、CLS（布局偏移）的 P75；一次本机跑分只作定位。
-- 长信息流先限制页大小、在途请求和保留页数；DOM 或提交耗时随列表增长时再窗口化，复核键盘焦点与返回滚动位置。实时推送设有界缓冲，按帧/批次更新可合并的展示状态；需要保序的记录按事件标识去重，发现缺口按服务端游标补读。
-- 如果瓶颈在广播扇出、协议或重连请求率，带上浏览器测量结果转到[架构与容量设计](../common/architecture/SKILL.md)，一起核对服务预算和旧端行为。
-
-## 5. 验证用户行为
-- 覆盖加载、空态、错误、成功及重复提交路径，保留可理解的失败反馈。
-- 图片为空的展示：先查项目现有图标/占位组件并优先复用；MLC_React 类目列表使用 `HGIconPage type="image-broken"`，对应 `src/components/hg_icon/svg/image-broken.svg`，中间有裂纹且图案铺满 72×72px 缩略图占位，不再显示“无图”文字。保持有图分支不变；装饰性图标隐藏时在容器上提供可访问名称。此例仅适用于该项目，不要求其他项目新增素材或依赖。
-- 检查桌面和移动端布局、键盘可操作性、焦点及控件语义。
-- 检查受控输入、路由切换和异步返回后的状态保持与重置行为。
-- 按项目脚本和 `testing` 选择验证；区分 Node 纯函数测试与需要 JSX 转换、DOM 环境或 Jest/Vitest 的测试，不猜测统一 `npm test` 入口。
+- 对接新增或修改的 MLC_GO 接口，按 [Go 返回码规则](../go/api/SKILL.md)先查 `MLC_GO/internal/response/`，对齐 HTTP 状态、业务码、旧协议协商及安全提示。
+- 类目列表的缺图沿用 `HGIconPage type="image-broken"`（`src/components/hg_icon/svg/image-broken.svg`），按现有约定铺满 72×72px 缩略图占位，不显示“无图”；保持有图分支不变。

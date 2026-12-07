@@ -1,25 +1,17 @@
 ---
 name: go
-description: 当任务涉及 Go 开发、HTTP/RPC、并发、数据访问、消息投影或性能优化时使用，按任务选择 Go 专题方法，不强制加载全部技能。
+description: MLC_GO 定制入口；开发接口、迁移、弹幕或统计时加载，其他 Go 项目使用 dev_general_skill。
 ---
 
-# Go 方法入口
+# MLC_GO
 
-项目事实、版本、入口、命名及业务不变量以当前工程根 `AGENTS.md` 和实际配置为准；本目录不预设 router、ORM、工具链或容量。
+先确认目标是 MLC_GO，并核对其根 `AGENTS.md` 和现行版本；其他 Go 工程只用公共方法。按 [MLC 框架接入](../README.md#加载公共框架)加载 [`general.go`](../../dev_general_skill/modules/go/MODULE.md)（`go_task`）及实际命中的通用专题。实施叠加 [MLC 项目约定](../policies/project-development.md)。
 
-## 按需选择
-
-| 任务 | 专题 |
+| MLC 专题 | 按需读取 |
 | --- | --- |
-| 高并发架构、长连接容量、热点扇出、亿级数据选型 | [架构与容量设计](../common/architecture/SKILL.md)，先算瓶颈再选下列专题 |
-| 业务逻辑、错误、context、模型、性能 | [development](development/SKILL.md) |
-| HTTP/RPC、DTO、鉴权、幂等、限流 | [api](api/SKILL.md) |
-| goroutine、channel、锁、工作池、退出 | [concurrency](concurrency/SKILL.md) |
-| 缓存、TTL、锁、Lua、Cluster | [redis](redis/SKILL.md) |
-| SQL、索引、事务、分页、批处理 | [mysql](mysql/SKILL.md) |
-| 消息生产消费、offset、重平衡 | [kafka](kafka/SKILL.md) |
-| 分析存储、摄入、物化聚合、去重 | [clickhouse](clickhouse/SKILL.md) |
-| MLC_GO 统计投影和对账 | [statistic](statistic/SKILL.md) |
-| MLC_GO 弹幕写入、历史及实时副本 | [danmaku](danmaku/SKILL.md) |
+| `RouteSpec`、API Guard、HTTP 与业务返回码 | [API](api/SKILL.md) |
+| MySQL 字段说明、本地 debug 和迁移命令 | [MySQL](mysql/SKILL.md) |
+| 统计投影和对账 | [statistic](statistic/SKILL.md) |
+| 弹幕写入、历史、实时副本 | [danmaku](danmaku/SKILL.md) |
 
-跨层任务只叠加实际涉及的专题。通用方法按任务引用 [工程实施](../common/engineering-workflow/SKILL.md)、[审查](../common/code-review/SKILL.md)、[安全](../common/security/SKILL.md)、[测试](../common/testing/SKILL.md)。回复遵循 [output](../common/output/SKILL.md)。各专题沿用这些公共规则，不复制流程。
+Redis key、Lua 位置、消息协议、聚合口径及真正写入入口按项目实际规则核对；本包不复制框架的 Redis、Kafka、ClickHouse 或 Go 并发方法。

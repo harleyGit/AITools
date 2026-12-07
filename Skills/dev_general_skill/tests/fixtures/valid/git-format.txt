@@ -1,0 +1,7 @@
+<type>: <emoji> <description>
+feat:  新增用户登录功能
+fix: 💯 修复登录验证逻辑错误
+docs: 🍎🧩 更新API文档
+style: 🍄 格式化代码缩进
+refactor: 🍀 重构用户服务层
+test: ☔️ 添加用户模块单元测试

@@ -1,4 +1,7 @@
 interface:
   display_name: "Dev General Skill"
-  short_description: "Shared reply formatting and Git commit conventions"
-  default_prompt: "Use $dev_general_skill before the first user-facing reply of each turn and for Git commit messages."
+  short_description: "Shared modular development framework"
+  default_prompt: >
+    Use $dev_general_skill before the first user-facing reply and for applicable
+    development work. Resolve only relevant modules and validate required policies
+    before reporting completion.

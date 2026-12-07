@@ -1,0 +1,27 @@
+schema_version: "1.0.0"
+skill:
+  name: mlc-engineering
+  version: "1.0.0"
+  kind: bundle
+framework:
+  name: dev_general_skill
+  version: ">=1.0.0 <2.0.0"
+# 强制模块始终继承；仅对这个工程包实际消费的扩展声明版本。
+modules:
+  - {id: general.architecture, version: "^1.0.0"}
+  - {id: general.code-review, version: "^1.0.0"}
+  - {id: general.go, version: "^1.0.0"}
+  - {id: general.go-development, version: "^1.0.0"}
+  - {id: general.go-api, version: "^1.0.0"}
+  - {id: general.go-concurrency, version: "^1.0.0"}
+  - {id: general.mysql, version: "^1.0.0"}
+  - {id: general.redis, version: "^1.0.0"}
+  - {id: general.kafka, version: "^1.0.0"}
+  - {id: general.clickhouse, version: "^1.0.0"}
+  - {id: general.react, version: "^1.0.0"}
+  - {id: general.ios, version: "^1.0.0"}
+  - {id: general.theme, version: "^1.0.0"}
+policy:
+  inherit_global: true
+  allow_required_override: false
+  validate_before_completion: true

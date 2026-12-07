@@ -1,0 +1,4 @@
+# WHAT: 声明需要较新 Bash 的特征；HOW: 使用关联数组内建声明；WHY: 在 Linux 上仍要识别不符合兼容下限的语法。
+declare -A entries=(["test"]="fixture")
+# WHAT: 使测试变量被引用；HOW: 将其内容作为 printf 参数；WHY: 避免误把未引用告警当成兼容性检查。
+printf '%s\n' "${entries[test]}"

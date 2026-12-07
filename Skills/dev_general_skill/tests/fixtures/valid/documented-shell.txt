@@ -1,0 +1,15 @@
+# 普通注释中的 python3 -c 示例不是命令。
+# WHAT: 打印用于回归的命令示例。
+# HOW: 将命令名作为 printf 字面参数。
+# WHY: 文本不应被误判成实际解释器调用。
+printf '%s\n' 'python3 -c is only a string'
+
+# L1 WHAT: 将帮助文案交给输出；HOW: 用单引号定界符；WHY: 保留原始符号和前缀。
+# L2 WHAT: 展示类似注释的文案；HOW: 将字面值放入 Here Document；WHY: 数据行并不是真正的 Shell 注释。
+# L3 WHAT: 停止输出帮助文案；HOW: 行首写同名定界符；WHY: 后面的验收状态不可写入用法。
+cat <<'HELP'
+# Python 文案示例
+HELP
+
+# WHAT: 提供非零结果的测试桩；HOW: 用十一退出；WHY: 只校验语法时不应运行这个退出分支。
+exit 11

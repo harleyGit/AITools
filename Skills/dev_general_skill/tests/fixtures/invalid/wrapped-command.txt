@@ -1,0 +1,2 @@
+# WHAT: 模拟 Shell 多层委派；HOW: 在静态 -c 里嵌入带选项的 env 命令；WHY: 校验器需要还原实际解释器而非只看首词。
+bash -c 'env -u UNRELATED /usr/bin/py\thon3 --version'

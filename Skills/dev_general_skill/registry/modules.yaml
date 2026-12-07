@@ -1,0 +1,74 @@
+schema_version: "1.0.0"
+framework_version: "1.0.0"
+contract_version: "1.0.0"
+
+# 事件描述用于选择任务，不会被宿主自动推断。
+events:
+  always: 首次回复前和所有任务。
+  git_operation: Git 仓库操作、提交或拟提交消息。
+  script_create_or_modify: 新建、修改或审查 Skill 自动化脚本。
+  file_change: 文件变更或独立验证任务。
+  document_task: 创建、修改或审查技术、操作或学术文档。
+  skill_development: 创建、修改、审查或演进 Skill。
+  implementation: 实施功能、修复、重构或调整依赖。
+  architecture_design: 系统、容量、跨端契约或容灾设计。
+  code_review: 审查代码或评估差异。
+  go_task: Go 工程任务。
+  go_development: Go 业务实现、错误、模型等。
+  go_api: Go HTTP/RPC 契约。
+  go_concurrency: Go 并发、同步或退出。
+  redis_task: Redis 缓存或原子操作。
+  mysql_task: MySQL 查询、事务、索引或迁移。
+  kafka_task: Kafka 生产消费及恢复。
+  clickhouse_task: ClickHouse 建模、查询或摄入。
+  react_task: React 组件、状态或交互。
+  ios_task: iOS、Swift 或 Objective-C。
+  theme_task: 明暗主题、品牌色或颜色令牌。
+
+modules:
+  general.reply:
+    {version: "1.0.0", path: modules/reply/MODULE.md, activation: always, enforcement: required, dependencies: []}
+  general.output:
+    {version: "1.0.0", path: modules/output/MODULE.md, activation: always, enforcement: required, dependencies: [general.reply]}
+  general.git:
+    {version: "1.0.0", path: modules/git/MODULE.md, activation: git_operation, enforcement: required, dependencies: [general.security]}
+  general.shell:
+    {version: "1.0.0", path: modules/shell/MODULE.md, activation: script_create_or_modify, enforcement: required, dependencies: [general.comment, general.security]}
+  general.comment:
+    {version: "1.0.0", path: modules/comment/MODULE.md, activation: script_create_or_modify, enforcement: required, dependencies: []}
+  general.security:
+    {version: "1.0.0", path: modules/security/MODULE.md, activation: always, enforcement: required, dependencies: []}
+  general.testing:
+    {version: "1.0.0", path: modules/testing/MODULE.md, activation: file_change, enforcement: required, dependencies: [general.security]}
+  general.document:
+    {version: "1.0.0", path: modules/document/MODULE.md, activation: document_task, enforcement: required, dependencies: [general.security]}
+  general.skill:
+    {version: "1.0.0", path: modules/skill/MODULE.md, activation: skill_development, enforcement: required, dependencies: [general.shell, general.comment, general.security, general.testing]}
+  general.engineering-workflow:
+    {version: "1.0.0", path: modules/engineering-workflow/MODULE.md, activation: implementation, enforcement: required, dependencies: [general.security, general.testing]}
+  general.architecture:
+    {version: "1.0.0", path: modules/architecture/MODULE.md, activation: architecture_design, enforcement: recommended, dependencies: [general.security]}
+  general.code-review:
+    {version: "1.0.0", path: modules/code-review/MODULE.md, activation: code_review, enforcement: recommended, dependencies: [general.security]}
+  general.go:
+    {version: "1.0.0", path: modules/go/MODULE.md, activation: go_task, enforcement: recommended, dependencies: []}
+  general.go-development:
+    {version: "1.0.0", path: modules/go-development/MODULE.md, activation: go_development, enforcement: recommended, dependencies: [general.go]}
+  general.go-api:
+    {version: "1.0.0", path: modules/go-api/MODULE.md, activation: go_api, enforcement: recommended, dependencies: [general.go, general.security]}
+  general.go-concurrency:
+    {version: "1.0.0", path: modules/go-concurrency/MODULE.md, activation: go_concurrency, enforcement: recommended, dependencies: [general.go]}
+  general.redis:
+    {version: "1.0.0", path: modules/redis/MODULE.md, activation: redis_task, enforcement: recommended, dependencies: [general.security]}
+  general.mysql:
+    {version: "1.0.0", path: modules/mysql/MODULE.md, activation: mysql_task, enforcement: recommended, dependencies: [general.security]}
+  general.kafka:
+    {version: "1.0.0", path: modules/kafka/MODULE.md, activation: kafka_task, enforcement: recommended, dependencies: [general.security]}
+  general.clickhouse:
+    {version: "1.0.0", path: modules/clickhouse/MODULE.md, activation: clickhouse_task, enforcement: recommended, dependencies: [general.security]}
+  general.react:
+    {version: "1.0.0", path: modules/react/MODULE.md, activation: react_task, enforcement: recommended, dependencies: [general.security]}
+  general.ios:
+    {version: "1.0.0", path: modules/ios/MODULE.md, activation: ios_task, enforcement: recommended, dependencies: [general.security]}
+  general.theme:
+    {version: "1.0.0", path: modules/theme/MODULE.md, activation: theme_task, enforcement: recommended, dependencies: []}

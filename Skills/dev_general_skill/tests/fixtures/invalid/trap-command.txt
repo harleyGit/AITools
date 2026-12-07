@@ -1,0 +1,2 @@
+# WHAT: 模拟在退出时调用禁止的解释器；HOW: 将静态命令传给 trap；WHY: 延迟执行也要接受语言门禁。
+trap 'python3 --version' EXIT
