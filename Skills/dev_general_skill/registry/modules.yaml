@@ -27,7 +27,7 @@ events:
 
 modules:
   general.reply:
-    {version: "1.0.0", path: modules/reply/MODULE.md, activation: always, enforcement: required, dependencies: []}
+    {version: "1.0.1", path: modules/reply/MODULE.md, activation: always, enforcement: required, dependencies: []}
   general.output:
     {version: "1.0.0", path: modules/output/MODULE.md, activation: always, enforcement: required, dependencies: [general.reply]}
   general.git:
