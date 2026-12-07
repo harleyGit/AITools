@@ -48,7 +48,9 @@ mlc-engineering/
 │   └── danmaku/SKILL.md
 ├── react/SKILL.md
 ├── ios/SKILL.md
-└── theme-color/SKILL.md
+└── theme-color/
+    ├── SKILL.md
+    └── references/react-theme-example.md
 ```
 
 共 19 份 `SKILL.md`，`name` 与所在末级目录相同且在本目录唯一。`statistic`、`danmaku` 仅用于 MLC_GO 对应业务；其他技能遵循自身任务触发描述。HTTP 接口方法统一归 `api`，统计统一归 `statistic`，不建立重复 `http`、`static` 或第二份 ClickHouse 技能。
@@ -78,6 +80,7 @@ MLC 的 Claude、Cursor、Antigravity 规则入口引用项目 `AGENTS.md`，仅
 - 技能文件固定为 `SKILL.md`，frontmatter 包含与末级目录一致的小写连字符 `name` 和具体任务触发 `description`；项目专用技能在描述中限定范围。
 - 项目事实变更只更新对应项目规则；方法变更只更新其所属技能。通用安全、工作流、测试及审查方法统一维护在 `common/`。
 - 新增前先确认现有专题不能承接；合并或删除前确认独有约束的归属，不保留重复副本或悬空引用。
+- 入口保留触发边界、关键约束与操作步骤；完整模板和仅特定场景需要的示例放 `references/`，在入口说明何时读取。
 - 项目版本以实际 manifest、锁文件或工程配置为准；本目录只有 Markdown，无独立构建或服务启动命令。
 
 ## 验证

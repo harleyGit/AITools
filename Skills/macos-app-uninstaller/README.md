@@ -4,25 +4,25 @@
 
 ## 预览、卸载与复查
 
+以下命令从 `macos-app-uninstaller` 技能目录运行，直接交给 `/bin/bash`，无需更改脚本执行位。卸载与磁盘清理的执行边界见 [SKILL.md](SKILL.md)。
+
 ```bash
-cd /Users/ganghuang/HGFiles/GitHub/AITools/Skills/macos-app-uninstaller
-
 # 先预览将永久删除的路径
-./scripts/uninstall_macos_app.sh --dry-run "cc-switch"
+/bin/bash scripts/uninstall_macos_app.sh --dry-run "cc-switch"
 
-# 核对路径并备份仍需要的数据后执行
-./scripts/uninstall_macos_app.sh "cc-switch"
+# 仅确认永久清理清单中的数据、并备份仍需要的数据后执行
+/bin/bash scripts/uninstall_macos_app.sh "cc-switch"
 
 # 如需再次手动核对
-./scripts/uninstall_macos_app.sh --dry-run "cc-switch"
+/bin/bash scripts/uninstall_macos_app.sh --dry-run "cc-switch"
 ```
 
 也可以传入软件名或应用路径；不传名称时会提示输入：
 
 ```bash
-./scripts/uninstall_macos_app.sh --dry-run "/Applications/Firefox.app"
-./scripts/uninstall_macos_app.sh "/Applications/Firefox.app"
-./scripts/uninstall_macos_app.sh --dry-run
+/bin/bash scripts/uninstall_macos_app.sh --dry-run "/Applications/Firefox.app"
+/bin/bash scripts/uninstall_macos_app.sh "/Applications/Firefox.app"
+/bin/bash scripts/uninstall_macos_app.sh --dry-run
 ```
 
 `--dry-run` 不修改文件。旧命令中的 `--purge-data` 仍可用，效果与默认相同。实际删除后会按同一规则复查；存在已识别但未删除的残留（例如权限不足、符号链接或后台进程重新写入）时会列出路径并返回非零状态。
@@ -31,12 +31,12 @@ cd /Users/ganghuang/HGFiles/GitHub/AITools/Skills/macos-app-uninstaller
 
 ```bash
 # CC Switch：默认删除整个 ~/.cc-switch 及已识别的 Library 残留
-./scripts/uninstall_macos_app.sh --dry-run "cc-switch"
-./scripts/uninstall_macos_app.sh "cc-switch"
+/bin/bash scripts/uninstall_macos_app.sh --dry-run "cc-switch"
+/bin/bash scripts/uninstall_macos_app.sh "cc-switch"
 
 # 其他已卸载的软件：用已核实的 Bundle ID 同样执行完整清理
-./scripts/uninstall_macos_app.sh --dry-run --bundle-id com.example.app
-./scripts/uninstall_macos_app.sh --bundle-id com.example.app
+/bin/bash scripts/uninstall_macos_app.sh --dry-run --bundle-id com.example.app
+/bin/bash scripts/uninstall_macos_app.sh --bundle-id com.example.app
 ```
 
 `com.example.app` 是占位示例。对未内置规则的应用，建议直接用此脚本卸载：有 `.app` 时可以读取应用名称和辅助组件 ID。若先用 Homebrew 卸载，请先从预览记下 Bundle ID；只传 ID 时不会推测原应用名称或子组件。
@@ -108,19 +108,17 @@ bash scripts/scan_large_dirs.sh --exclude "$HOME/HGFiles"
 ### 1. 只读扫描
 
 ```bash
-cd /Users/huanggang/HGFiles/Code/GitHub/AISkills/macos-app-uninstaller
-
 # 不指定时间：扫描全部符合目录规则的候选，不删除
-./scripts/scan_app_junk.sh
+/bin/bash scripts/scan_app_junk.sh
 
 # 指定时间：仅列出整个目标最近 30 天都未更新的项目
-./scripts/scan_app_junk.sh --days 30
+/bin/bash scripts/scan_app_junk.sh --days 30
 
 # 只看 90 天以上未更新的项目，并保存完整报告
-./scripts/scan_app_junk.sh --days 90 > "$HOME/Desktop/app-junk-report.txt"
+/bin/bash scripts/scan_app_junk.sh --days 90 > "$HOME/Desktop/app-junk-report.txt"
 
 # 查看参数帮助
-./scripts/scan_app_junk.sh --help
+/bin/bash scripts/scan_app_junk.sh --help
 ```
 
 **不带 `--days` = 全部时间**，不是默认 30 天；带 `--days N` 只列出最近 N 天没有更新的候选。报告逐项显示类别、路径和 `du` 估算占用（MB；不小于 1 GB 时以三位小数显示 GB），并汇总候选大小。占用不等于一定能释放的空间。
@@ -129,16 +127,16 @@ cd /Users/huanggang/HGFiles/Code/GitHub/AISkills/macos-app-uninstaller
 
 ```bash
 # 清理 90 天以上未更新的用户缓存/日志
-./scripts/scan_app_junk.sh --days 90 --execute
+/bin/bash scripts/scan_app_junk.sh --days 90 --execute
 
 # 不限时间：清理扫描到的全部候选缓存/日志，包含仍在使用的应用缓存
-./scripts/scan_app_junk.sh --execute
+/bin/bash scripts/scan_app_junk.sh --execute
 
 # 只清理扫描清单中的一个缓存目录
-./scripts/scan_app_junk.sh --execute --select "$HOME/Library/Caches/com.example.app"
+/bin/bash scripts/scan_app_junk.sh --execute --select "$HOME/Library/Caches/com.example.app"
 ```
 
-交互终端中需输入 `DELETE` 确认；对于经你核准的普通缓存/日志，非交互环境可额外使用 `--yes`，例如 `./scripts/scan_app_junk.sh --days 90 --execute --yes`。**务必先只读查看清单**：普通缓存即使目前在使用，也可能被删除并重新生成。CocoaPods/Yarn/Homebrew 等开发依赖缓存、系统服务缓存、应用迁移缓存、诊断报告及单项不小于 256 MB 的缓存被标为“重要或大体积缓存/诊断”，**不会被普通 `--execute` 自动删除**；下载的安装包、应用副本及未匹配应用索引的待核实数据也不会自动删除。
+交互终端中需输入 `DELETE` 确认；对于经你核准的普通缓存/日志，非交互环境可在上述清理命令中加 `--yes`。**务必先只读查看清单**：普通缓存即使目前在使用，也可能被删除并重新生成。CocoaPods/Yarn/Homebrew 等开发依赖缓存、系统服务缓存、应用迁移缓存、诊断报告及单项不小于 256 MB 的缓存被标为“重要或大体积缓存/诊断”，**不会被普通 `--execute` 自动删除**；下载的安装包、应用副本及未匹配应用索引的待核实数据也不会自动删除。
 
 脚本打印每个已删除路径及大小，并输出按 `du` 估算的 **MB 或 GB** 总量和执行前后 `df` 显示的可用空间变化。两者可能不同：APFS 快照、硬链接/克隆、正在写入的文件或应用立即重新生成缓存都会影响实际值。失败或未删除的路径不计入“已删除”。
 
@@ -156,7 +154,7 @@ cd /Users/huanggang/HGFiles/Code/GitHub/AISkills/macos-app-uninstaller
 ### 3. 单独清理下载的安装包或应用副本
 
 ```bash
-./scripts/scan_app_junk.sh --execute --include-downloads \
+/bin/bash scripts/scan_app_junk.sh --execute --include-downloads \
   --select "$HOME/Downloads/Example-Installer.dmg"
 ```
 
@@ -165,7 +163,7 @@ cd /Users/huanggang/HGFiles/Code/GitHub/AISkills/macos-app-uninstaller
 ### 4. 核实后单独清理疑似卸载残留
 
 ```bash
-./scripts/scan_app_junk.sh --execute --include-data \
+/bin/bash scripts/scan_app_junk.sh --execute --include-data \
   --select "$HOME/Library/Application Support/com.example.removed"
 ```
 
@@ -175,11 +173,11 @@ cd /Users/huanggang/HGFiles/Code/GitHub/AISkills/macos-app-uninstaller
 
 ```bash
 # 示例：仅在退出 Trae 并核实缓存可重新获取后，单独清理其缓存
-./scripts/scan_app_junk.sh --execute --include-review \
+/bin/bash scripts/scan_app_junk.sh --execute --include-review \
   --select "$HOME/Library/Caches/Trae"
 
 # 示例：只清理一个经核实不再需要的旧诊断报告目录
-./scripts/scan_app_junk.sh --execute --include-review \
+/bin/bash scripts/scan_app_junk.sh --execute --include-review \
   --select "$HOME/Library/Logs/DiagnosticReports"
 ```
 
@@ -220,23 +218,21 @@ bash tests/test_scan_app_junk.sh
 ### 预览、执行与桌面日志
 
 ```bash
-cd /Users/huanggang/HGFiles/Code/GitHub/AISkills/macos-app-uninstaller
-
 # 只读预览：默认保留最近 15 天及每组至少 3 项
-./scripts/prune_cocoapods_cache.sh
+/bin/bash scripts/prune_cocoapods_cache.sh
 
 # 确认预览后执行；终端要求输入 DELETE
-./scripts/prune_cocoapods_cache.sh --execute
+/bin/bash scripts/prune_cocoapods_cache.sh --execute
 
 # 无交互终端，已检查预览且明确授权后执行
-./scripts/prune_cocoapods_cache.sh --execute --yes
+/bin/bash scripts/prune_cocoapods_cache.sh --execute --yes
 
 # 自定义保留数与近期时长：最近 20 天全部保留，每组至少 2 项
-./scripts/prune_cocoapods_cache.sh --days 20 --keep 2
-./scripts/prune_cocoapods_cache.sh --days 20 --keep 2 --execute
+/bin/bash scripts/prune_cocoapods_cache.sh --days 20 --keep 2
+/bin/bash scripts/prune_cocoapods_cache.sh --days 20 --keep 2 --execute
 
 # 指定日志完整路径（默认自动生成到 ~/Desktop）
-./scripts/prune_cocoapods_cache.sh --report "$HOME/Desktop/my-cocoapods-preview.log"
+/bin/bash scripts/prune_cocoapods_cache.sh --report "$HOME/Desktop/my-cocoapods-preview.log"
 ```
 
 **每次运行（包括只读预览）都会生成桌面日志**：`~/Desktop/cocoapods-cache-年月日-时分秒.随机字符.log`。日志包含每条保留/计划删除/实际删除的路径、Pod 分组、大小、原因，以及汇总 MB/GB、`du` 目录缩减量和 `df` 磁盘可用空间变化。报告可能有几千行，可按关键词搜索 `计划汇总`、`执行汇总`、`跳过`。也可用 `--report` 指定路径；此选项会覆盖同名已有文件，请用新文件名。

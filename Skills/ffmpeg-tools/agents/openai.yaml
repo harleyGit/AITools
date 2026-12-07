@@ -1,4 +1,4 @@
 interface:
   display_name: "FFmpeg Tools"
-  short_description: "Use FFmpeg to stitch images and save videos locally"
-  default_prompt: "Use $ffmpeg-tools to stitch multiple images into one file or download a video link to Desktop."
+  short_description: "Stitch images, save videos, or prepare A4 PDFs"
+  default_prompt: "Use $ffmpeg-tools to turn these images into a printable A4 PDF, one image per page."

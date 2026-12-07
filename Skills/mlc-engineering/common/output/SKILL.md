@@ -1,6 +1,6 @@
 ---
 name: output
-description: 每轮首次面向用户回复前加载；通过本兼容入口使用 dev_general_skill 的统一回复规范。
+description: 当项目规则或用户引用 output 技能时使用；本兼容入口指向 dev_general_skill，不另设回复规范。
 ---
 
 # 输出技能兼容入口

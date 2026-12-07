@@ -1,237 +1,30 @@
-# AI技能说明
-- [PPT技能codex-primary-runtime](#PPT技能codex-primary-runtime)
-- [开发通用技能dev_general_skill](#开发通用技能dev_general_skill)
-- [视频、图片ffmpeg-tools](#视频、图片ffmpeg-tools)
-- [笔记整理技能study-note-cleanup](#笔记整理技能study-note-cleanup)  
-  - [StudyNotes 自然语言触发配置](#StudyNotes自然语言触发配置)
-	- [触发方式](#触发方式)
-	- [配置要点](#配置要点)
-- **资料**
-	- [张雪峰Skill](https://github.com/alchaincyf/zhangxuefeng-skill?tab=readme-ov-file#安装)
-	- [Pus-skill](https://pua-skill.pages.dev/#install)
+# AI 技能说明
 
+| 技能 | 用途 |
+| --- | --- |
+| [dev_general_skill](Skills/dev_general_skill/SKILL.md) | Git 提交约定、统一回复前缀与交付格式 |
+| [MLC 工程技能](Skills/mlc-engineering/README.md) | Go、React、iOS、架构、安全、测试和主题；按任务选择专题 |
+| [ffmpeg-tools](Skills/ffmpeg-tools/SKILL.md) | 拼图、下载视频、一图一页的 A4 PDF |
+| [macos-app-uninstaller](Skills/macos-app-uninstaller/SKILL.md) | macOS 应用卸载、只读扫描和缓存清理 |
+| [StudyNotes 的笔记整理配置](#笔记整理技能study-note-cleanup) | 独立项目的调用说明，不是本仓库新增的技能 |
 
-<br/><br/><br/>
+<a id="PPT技能codex-primary-runtime"></a>
 
-***
-<br/>
+## Codex 随附技能
 
-> <h1 id="PPT技能codex-primary-runtime">PPT技能codex-primary-runtime</h1>
+`Skills/.system/` 和 `Skills/codex-primary-runtime/` 为 Codex 随附资源，不与自维护技能合并。[slides](Skills/codex-primary-runtime/slides/SKILL.md) 和 [spreadsheets](Skills/codex-primary-runtime/spreadsheets/SKILL.md) 分别处理 PPT 和 Excel，依赖 Codex 运行时的 `@oai/artifact-tool`。
 
-**`codex-primary-runtime`** 是 Codex 自带的全局运行时技能包，不是你这个项目里的代码。
+<a id="开发通用技能dev_general_skill"></a>
 
-它当前包含两类内置 skill：
-- slides
-	- skill 名称：PowerPoint
-	- 用途：创建、编辑、渲染、验证、导出 .pptx 演示文稿。
-	- 依赖 Codex 自带的 @oai/artifact-tool。
-- spreadsheets
-	- skill 名称：Excel
-	- 用途：创建、修改、分析、可视化 .xlsx、.xls、.csv、.tsv 表格文件。
-	- 同样依赖 Codex 自带的 @oai/artifact-tool。
+## 开发通用
 
-**目录结构大致是：**
+每轮首次回复前加载 [dev_general_skill](Skills/dev_general_skill/SKILL.md)。旧名称 [output](Skills/mlc-engineering/common/output/SKILL.md) 只作兼容跳转，回复和提交规范不在其他技能重复维护。
 
-```sh
-/Users/ganghuang/HGFiles/GitHub/AITools/Skills/codex-primary-runtime/
-├── slides/
-│   ├── SKILL.md
-│   ├── agents/openai.yaml
-│   ├── scripts/
-│   ├── templates/
-│   └── assets/
-└── spreadsheets/
-    ├── SKILL.md
-    ├── agents/openai.yaml
-    ├── templates/
-    ├── assets/
-    └── style_guidelines.md
-```
-它的作用是让 Codex 在用户要求做 PPT 或 Excel 文件时，自动加载对应专业 workflow 和工具约束。
-- **结论：**
-	- 不是你手写的业务 skill。
-	- 不是 MLC_React 项目的一部分。
-	- 不建议删除。
-	
-	
-<br/><br/><br/>
+<a id="视频、图片ffmpeg-tools"></a>
 
-***
-<br/>
+## 媒体工具
 
-> <h1 id="开发通用技能dev_general_skill">开发通用技能dev_general_skill</h1>
-
-## 功能：
-- Git 提交与提交消息约定
-- 所有任务的回复前缀与最终回复格式
-
-
-***
-<br/>
-
-## 使用方式：
-- 提交代码：直接对AI说**`提交代码`** 或者 **使用`dev_general_skill`**提交代码
-- 回复规范：每轮首次回复前加载 [dev_general_skill](Skills/dev_general_skill/SKILL.md)，按其中的统一前缀和最终回复格式输出。
-
-
-<br/><br/><br/>
-
-***
-<br/>
-
-> <h1 id="视频、图片ffmpeg-tools">视频、图片ffmpeg-tools</h1>
-
-## 功能：
-- 多张图片拼接；
-- 视频下载；
-
-## 使用：
-### **AI：**
-
-- `ffmpeg-tools 下载这个视频到桌面：<url>`
-
-<br/>
-
-### 脚本：
-- **增加参数：**
-
-```sh
---cookies-from-browser <browser>
---cookies <path>
-```
-
-- **视频下载：**
-
-**视频链接：**
-
-```sh
-bash ~/.codex/skills/ffmpeg-tools/scripts/download-video.sh \
-    --url "https://example.com/video.mp4" \
-    --output ~/Desktop/video.mp4
-```
-
-<br/>
-
-**网页中含有视频下载：**
-
-B站视频链接【点击列表中某个视频，然后详情在浏览器中播放的url】：`https://www.bilibili.com/video/BV1ED5u6cEXG/?t=9&spm_id_from=333.1007.tianma.5-3-17.click&vd_source=a7fe275f0ee54c4d2f691a823f8876b8‌`
-
-```sh
-bash "/Users/ganghuang/HGFiles/GitHub/AITools/Skills/ffmpeg-tools/scripts/download-video.sh" \
-  --url "https://www.bilibili.com/video/BV1ED5u6cEXG/" \
-  --output "$HOME/Desktop/BV1ED5u6cEXG.mp4"
-```
-
-<br/>
-
-**在 Chrome 登录了 B 站，建议这样：**
-
-```sh
-bash "/Users/ganghuang/HGFiles/GitHub/AITools/Skills/ffmpeg-tools/scripts/download-video.sh" \
-  --url "https://www.bilibili.com/video/BV1ED5u6cEXG/" \
-  --output "$HOME/Desktop/BV1ED5u6cEXG.mp4" \
-  --cookies-from-browser chrome
-```
-
-<br/>
-
-**如果你用 Safari 登录：**
-
-- 视频链接是从Safari登录并拷贝的：`https://www.bilibili.com/video/BV1ED5u6cEXG/?t=9&spm_id_from=333.1007.tianma.5-3-17.click&vd_source=a7fe275f0ee54c4d2f691a823f8876b8‌`
-- 只有当你需要 B 站登录态，比如高画质、会员、受限视频时，才需要加。
-- 你前面的日志已经提示高画质缺登录态，所以建议加。
-	- 日志已经提示：
-
-```sh
-Format(s) 1080P 高清, 720P 准高清 are missing; you have to become a premium member to download them.
-Use --cookies-from-browser or --cookies for the authentication.
-```
-
-所以用：
-
-```sh
-bash "/Users/ganghuang/HGFiles/GitHub/AITools/Skills/ffmpeg-tools/scripts/download-video.sh" \
-  --url "https://www.bilibili.com/video/BV1ED5u6cEXG/" \
-  --output "$HOME/Desktop/BV1ED5u6cEXG.mp4" \
-  --cookies-from-browser safari
-```
-
-<br/>
-
-**只想先快速下载，不转码，速度更快：**
-
-```sh
-bash "/Users/ganghuang/HGFiles/GitHub/AITools/Skills/ffmpeg-tools/scripts/download-video.sh" \
-  --url "https://www.bilibili.com/video/BV1ED5u6cEXG/" \
-  --output "$HOME/Desktop/BV1ED5u6cEXG.mp4" \
-  --quicktime off \
-  --cookies-from-browser chrome
-```
-
-<br/>
-
-**关闭 QuickTime 转码：**
-
-```sh
-  bash ~/.codex/skills/ffmpeg-tools/scripts/download-video.sh \
-    --url "<url>" \
-    --output ~/Desktop/video.mp4 \
-    --quicktime off
-```
-
-
-
-***
-<br/>
-
-- `yt-dlp` 已安装（`pip --user`）：
-  - 可用：`python3 -m yt_dlp --version -> 2025.10.14`
-- 更新下载脚本 `.codex/skills/ffmpeg-tools/scripts/download-video.sh`：
-  - 直链 `.mp4/.m3u8：走 ffmpeg`
-  - 网页链接：走 `yt-dlp`
-  - 默认 `--quicktime on`：下载后自动转为 QuickTime 兼容 H.264 + AAC（必要时）
-  - 可选 `--quicktime off`：保留原编码
-- 更新说明 .codex/skills/ffmpeg-tools/SKILL.md
-
-***
-<br/>
-
-  **测试结果**
-
-  - 直链路径：ffmpeg -> 自动转码 -> 输出 h264+aac
-      - `Desktop/hl_direct_quicktime.mp4`
-  - 网页路径：yt-dlp -> 自动转码 -> 输出 h264+aac
-      - `Desktop/hl_web_quicktime.mp4`
-
-  如何使用（Skill）
-
-  - $ffmpeg-tools 下载这个视频到桌面：<url>
-  - 默认会做 QuickTime 兼容处理。
-  - 若不想转码：$ffmpeg-tools ... 并使用 --quicktime off
-
-***
-<br/>
-
-  **给其他人使用**
-
-  - 最新包已更新：
-    `Desktop/ffmpeg-tools-skill.zip`
-  - 一键安装脚本（之前已做）：
-   ` Desktop/install_ffmpeg_tools_skill.sh`
-
-  对方执行：
-
-```sh
-  bash ~/Desktop/install_ffmpeg_tools_skill.sh ~/Desktop/ffmpeg-tools-skill.zip
-```
-
-  然后重启 Codex。
-  
-  
-  <br/><br/><br/>
-
-***
-<br/>
+示例：`$ffmpeg-tools 把这个目录的图片整理成 A4 PDF，每页一张`。具体用法见 [ffmpeg-tools](Skills/ffmpeg-tools/SKILL.md)；Codex 分发包安装见 [分发说明](ffmpeg工具skill/ffmpeg-tools脚本使用说明.md)。
 
 > <h1 id="笔记整理技能study-note-cleanup">笔记整理技能study-note-cleanup</h1>
 <br/>
@@ -282,3 +75,8 @@ description: 当用户说"整理下 xxx.md"、"整理笔记"、"优化 Markdown 
 ```
 
 改完后，Codex/OpenCode 看到"整理下 xxx.md"这类请求会自动使用该 skill。
+
+## 资料
+
+- [张雪峰 Skill](https://github.com/alchaincyf/zhangxuefeng-skill?tab=readme-ov-file#安装)
+- [Pus-skill](https://pua-skill.pages.dev/#install)

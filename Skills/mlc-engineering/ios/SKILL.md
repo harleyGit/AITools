@@ -20,6 +20,7 @@ description: 当任务涉及 iOS、UIKit、Swift、Objective-C 混编、SnapKit�
 - 涉及 KVO、delegate、运行时或 bridging header 时，确认动态派发、观察者清理和跨语言可见性。
 
 ## UI、并发与生命周期
+- 涉及品牌配色和明暗模式时按 [theme-color](../theme-color/SKILL.md) 映射到项目现有的 iOS 主题设施。
 - UI 更新必须回到主线程或主 Actor；重计算和阻塞 IO 不放在主线程。
 - 标明调用与回调队列，沿用既有 GCD、Operation、Actor 或锁；避免同步派发到当前串行队列，不用不安全标注掩盖数据竞争。
 - 使用 Swift Concurrency 前检查 deployment target、API availability、隔离与 `Sendable` 要求。
