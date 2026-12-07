@@ -33,9 +33,7 @@ mlc-engineering/
 │   ├── engineering-workflow/SKILL.md
 │   ├── code-review/SKILL.md
 │   ├── security/SKILL.md
-│   ├── output/
-│   │   ├── SKILL.md
-│   │   └── 06-output.md
+│   ├── output/SKILL.md
 │   └── testing/SKILL.md
 ├── go/
 │   ├── SKILL.md
@@ -70,9 +68,7 @@ mlc-engineering/
 
 按 [V2 发现规则](https://opencode.ai/docs/skills)，扫描在含 `SKILL.md` 的目录停止。只注册上述根路径时，本库有 10 个可直接调用的入口：`common/` 下的 6 个，以及 `go`、`react`、`ios`、`theme-color`。另外 9 个 Go 专题从 [Go 入口](go/SKILL.md) 按相对链接读取；若确需按各自 ID 直接调用，再把本库的 `go/` 加为第二个搜索路径。其他机器按实际仓库位置调整路径。
 
-每次回复必须遵循 [output](common/output/SKILL.md) 的前缀要求。回答问题或完成本轮工作后、发送最终回复前，必须执行 [06-output.md](common/output/06-output.md)，纯问答、无文件改动和受阻任务也适用。`SKILL.md` 提供可发现的入口，`06-output.md` 集中维护交付正文，不在各语言技能复制。技能未在当前客户端注册时按上述路径读取并执行。
-
-提交约定继续复用相邻的 `../dev_general_skill/SKILL.md`；涉及提交时按此路径读取，不在各语言技能复制一套提交规范。`output` 补充并细化其中的最终回复要求。
+- 回复前缀和最终回复格式统一遵循 [dev_general_skill](../dev_general_skill/SKILL.md)。[output](common/output/SKILL.md) 仅保留为兼容入口，不另设输出规则。
 
 MLC 的 Claude、Cursor、Antigravity 规则入口引用项目 `AGENTS.md`，仅在相关任务读取 iOS 技能。其他客户端不保证识别 OpenCode 配置，需要独立验证其加载方式。
 

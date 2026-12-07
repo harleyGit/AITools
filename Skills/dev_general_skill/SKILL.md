@@ -1,28 +1,28 @@
 ---
 name: dev_general_skill
-description: Apply shared development conventions for final responses and git commits across Codex CLI and OpenCode CLI. Trigger after code or file changes, when producing final output, committing code, drafting commit messages, or checking repository contribution rules.
+description: Use in Codex CLI and OpenCode CLI before the first user-facing reply of each turn. Defines the prefix for every reply and the final format for all tasks, including Git commits, Q&A, and read-only or blocked tasks. Also use for Git commit messages and repository contribution rules.
 ---
 
 # Dev General Skill
 
+## 回复前缀
+
+- 每次面向用户的回复必须原样以 `‌[BóYí](๑•̀ㅂ•́)و✧` 开头，前面不加标题、空行或代码围栏；每条回复只加一次。
+- 进度说明和澄清问题也必须带此前缀，但不需要展开最终回复结构。
+
 ## Final Output Convention
 
-Every final response after code or file changes must include these 1-7 items:
+**所有最终回复均使用下列格式。** 不论是 Git 提交、拟提交信息、代码修改、纯问答、只读分析还是受阻任务，都必须保留第 1–6 项的编号、标题和顺序，不合并或省略。统一前缀之后先写实际结论，再逐项交代。
 
-1. 修改了哪些文件
-2. 做了什么改动
-3. 为什么这样改
-4. 准确性检查结果
-5. 潜在影响
-6. 格式化/编译/测试说明
-7. 后续优化建议（可选，按收益排序）
+1. **修改了哪些文件**：列实际路径；本轮无文件改动时写“未修改文件”。
+2. **做了什么改动**：写已完成的工作，区分未完成事项。Git 提交任务在这里写实际提交结果；只拟消息时注明未提交。
+3. **为什么这样改**：写改法或结论的依据；无改动时说明本轮判断或阻塞原因。
+4. **准确性检查结果**：写实际核对的内容和结果；不能把推测、计划或技能加载当成验证通过。
+5. **潜在影响**：有影响时说明兼容性、数据、安全、性能或运维边界；无则写“无”。
+6. **格式化/编译/测试说明**：写实际执行的检查和结果；未执行时写明原因。可引用第 4 项的已有结果，不必重复。
+7. **后续优化建议（可选，按收益排序）**：只有存在明确建议时才列。
 
-Requirements:
-
-- 写真实文件路径；无改动写"未修改文件"
-- 写实际执行的检查和结果；未执行写原因
-- 输出必须真实、具体、可核对
-- 不得把理论可行说成已验证通过
+发送前检查实际正文：是否以统一前缀开头，第 1–6 项是否齐全、顺序是否正确，未执行或受阻的事项是否明确写出。Git 提交消息本身仍使用下方约定，不套聊天回复模板。
 
 ## Git Commit Convention
 

@@ -62,8 +62,8 @@
 > <h1 id="开发通用技能dev_general_skill">开发通用技能dev_general_skill</h1>
 
 ## 功能：
-- 代码提交
-- 代码输出
+- Git 提交与提交消息约定
+- 所有任务的回复前缀与最终回复格式
 
 
 ***
@@ -71,15 +71,7 @@
 
 ## 使用方式：
 - 提交代码：直接对AI说**`提交代码`** 或者 **使用`dev_general_skill`**提交代码
-- 输出配置，在工程中加入如下：
-
-```sh
-最终输出规范：
-- 遵循 `/Users/ganghuang/HGFiles/GitHub/AITools/Skills/dev_general_skill/SKILL.md` 中的 `Final Output Convention`
-- 如 skill 未自动加载，也必须按该规范输出
-```
-
-但是最好不要这样干，因为**该技能**还包括其他技能，若是通过这个可能会把其他文案都加载进来，增加token消耗。
+- 回复规范：每轮首次回复前加载 [dev_general_skill](Skills/dev_general_skill/SKILL.md)，按其中的统一前缀和最终回复格式输出。
 
 
 <br/><br/><br/>
@@ -290,6 +282,3 @@ description: 当用户说"整理下 xxx.md"、"整理笔记"、"优化 Markdown 
 ```
 
 改完后，Codex/OpenCode 看到"整理下 xxx.md"这类请求会自动使用该 skill。
-
-
-	
