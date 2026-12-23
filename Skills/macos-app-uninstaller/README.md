@@ -2,6 +2,8 @@
 
 根据实际应用包或已核实的 Bundle ID 卸载应用。**默认完整清理已识别的应用专属数据**：设置、数据库、应用自身的备份、缓存和日志都会永久删除，不经过废纸篓。`.app` 已被 Homebrew 等工具卸载后，也可以单独清理残留。
 
+拖走 `.app` 只移除了应用包。应用可另在 `~/Library` 保存日志或偏好，也可能按短名在 `~/.config`、`~/.cache` 等目录保存数据；重新安装时通常可以继续使用这些数据。例如，Magpie 官方安装脚本的 `--uninstall` 默认就保留 `~/.config/magpie`。旧版通用卸载规则只在这些隐藏目录查精确 Bundle ID，因此 `com.yetone.magpie` 匹配不到短名 `magpie`。
+
 ## 预览、卸载与复查
 
 以下命令从 `macos-app-uninstaller` 技能目录运行，直接交给 `/bin/bash`，无需更改脚本执行位。卸载与磁盘清理的执行边界见 [SKILL.md](SKILL.md)。
@@ -25,11 +27,17 @@
 /bin/bash scripts/uninstall_macos_app.sh --dry-run
 ```
 
-`--dry-run` 不修改文件。旧命令中的 `--purge-data` 仍可用，效果与默认相同。实际删除后会按同一规则复查；存在已识别但未删除的残留（例如权限不足、符号链接或后台进程重新写入）时会列出路径并返回非零状态。
+`--dry-run` 不修改文件。`[用户]`、`[系统]` 是清理目标；`[保留]` 是特意保留的数据，`[待核实]` 仅供排查、不会删除。旧命令中的 `--purge-data` 仍可用，效果与默认相同。实际删除后会按同一规则复查；存在已识别但未删除的目标（例如权限不足、符号链接或后台进程重新写入）时会列出路径并返回非零状态。
 
 ## 已用 Homebrew 卸载，单独清理残留
 
+Finder 或官方工具已移除 `.app` 时，同样可以先预览残留：
+
 ```bash
+# Magpie：应用已移除时按名称或已核实的 Bundle ID 预览
+/bin/bash scripts/uninstall_macos_app.sh --dry-run magpie
+/bin/bash scripts/uninstall_macos_app.sh --dry-run --bundle-id com.yetone.magpie
+
 # CC Switch：默认删除整个 ~/.cc-switch 及已识别的 Library 残留
 /bin/bash scripts/uninstall_macos_app.sh --dry-run "cc-switch"
 /bin/bash scripts/uninstall_macos_app.sh "cc-switch"
@@ -47,8 +55,29 @@
 
 | 应用 | 额外清理路径 | 保留 |
 | --- | --- | --- |
+| [Magpie](https://usemagpie.ai/docs/zh/start#uninstall)（`magpie`，`com.yetone.magpie`） | `~/.config/magpie` 中的设置、供应商数据、用量和本地备份等，`~/.cache/magpie`、`~/Library/Caches/magpie`、`~/Library/Logs/magpie`、`~/Library/LaunchAgents/com.yetone.magpie.serve.plist` | 默认保留 `~/.config/magpie/library`，也不改动已接入 Agent 的配置 |
 | [CC Switch](https://formulae.brew.sh/cask/cc-switch)（`cc-switch`、`CC Switch`、`ccswitch`） | 整个 `~/.cc-switch`，含供应商设置、数据库、技能和备份 | `~/.codex`、`~/.claude`、`~/.gemini` 等其他工具配置 |
 | [Visual Studio Code 正式版](https://code.visualstudio.com/docs/setup/uninstall#_clean-uninstall)（`visual-studio-code`、`Visual Studio Code`、`VS Code`） | `~/.vscode`、`~/Library/Application Support/Code` | `~/.vscode-shared`、Insiders 数据、项目目录内的 `.vscode` |
+
+Magpie 的 [数据目录](https://github.com/yetone/magpie/blob/v0.1.7208/internal/appdir/appdir.go)和[后台服务](https://github.com/yetone/magpie/blob/v0.1.7208/internal/daemon/launchd.go)均有官方定义。若曾通过 Magpie 接入 Codex、Claude Code 或 OpenCode，按默认范围清理之前请先按官方流程断开 Agent、恢复其配置；直接删应用文件不会还原这些改动。资源库内的技能、MCP 服务和钩子可能正在被引用，默认清理会保留资源库，只有配置根变为空目录时才移除它。
+
+如果 Magpie 已卸载、Agent 尚未断开，可以先预览仅缓存模式：
+
+```bash
+/bin/bash scripts/uninstall_macos_app.sh --dry-run --cache-only --bundle-id com.yetone.magpie
+```
+
+核对清单后去掉 `--dry-run` 即可清理。此模式只检查 `~/.cache` 和 `~/Library/Caches` 下以 `magpie` 或 `com.yetone.magpie` 精确命名的项目；设置、备份、资源库、日志和启动项保留。`--cache-only` 仅用于已卸载 Magpie 的上述 Bundle ID，不能与 `--purge-data` 同用。
+
+如果明确要永久删除整个 `~/.config/magpie`，包括 `library` 和本地备份，请先预览：
+
+```bash
+/bin/bash scripts/uninstall_macos_app.sh --dry-run --purge-magpie-config --bundle-id com.yetone.magpie
+```
+
+该模式只处理已卸载 Magpie 的这一个默认配置目录，不跟随符号链接。删除后，指向资源库的外部链接会失效，Agent 和 Homebrew 的外部配置或记录会原样保留。此选项不能与 `--cache-only` 或 `--purge-data` 同用。
+
+曾设置 `XDG_CONFIG_HOME` 或 `XDG_CACHE_HOME`、迁移数据目录、使用便携模式或额外安装命令行时，还需核对自定义位置、链接目标、应用旁的 `data` 和安装器管理的命令（例如 `~/.local/bin/magpie`）。请按原安装方式或应用设置核对这些路径，脚本不自动清理。
 
 ## 权限提示
 
@@ -69,6 +98,8 @@
 - 用户及系统 LaunchAgent/LaunchDaemon
 - PrivilegedHelperTools 中与 Bundle ID 明确关联的辅助程序
 - 主目录里以 Bundle ID 精确命名的 `~/.<Bundle ID>`、`~/.config/<Bundle ID>`、`~/.cache/<Bundle ID>`、`~/.local/share/<Bundle ID>`、`~/.local/state/<Bundle ID>`（不从 `com.apple.*` 系统 ID 推导）
+
+对于未内置专属规则且仍有 `.app` 的应用，也会检查默认 XDG 目录 `~/.config`、`~/.cache`、`~/.local/share` 和 `~/.local/state` 中与应用名称精确相同的目录。这些路径只会列为 `[待核实]`，不会加入删除清单。
 
 清理范围限于当前用户、标准系统目录及已核实的应用专属路径，不追踪符号链接指向的数据，不按关键词猜测隐藏目录。自定义位置、共享容器、钥匙串、云端同步、Time Machine 或系统历史记录不在范围内，因此不能保证整台 Mac 如同从未安装过。普通文稿、下载文件及其他软件数据不属于卸载目标。
 
