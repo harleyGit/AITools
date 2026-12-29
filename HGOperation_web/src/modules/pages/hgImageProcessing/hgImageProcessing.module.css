@@ -1,0 +1,98 @@
+@scope (.hg-image-processing) {
+  .hg-picture-art {
+    position: relative;
+    width: 108px;
+    height: 86px;
+    margin: 12px 0;
+    border-radius: 12px;
+    background: #a4dac7;
+    transform: rotate(-10deg);
+    box-shadow: 0 10px 16px #246c5520;
+  }
+
+  .hg-picture-art span {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    border: 6px solid white;
+    border-radius: 12px;
+    background: linear-gradient(#b4e4ed, #e5f7f2);
+    transform: rotate(16deg);
+    box-shadow: 0 3px 8px #246c5524;
+  }
+
+  .hg-picture-art span::before {
+    content: "";
+    position: absolute;
+    top: 12px;
+    right: 14px;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: #ffc85e;
+  }
+
+  .hg-picture-art span::after {
+    content: "";
+    position: absolute;
+    inset: 22px 0 0;
+    background: linear-gradient(135deg, #5dc4a5, #25896d);
+    clip-path: polygon(0 66%, 29% 12%, 57% 70%, 78% 36%, 100% 75%, 100% 100%, 0 100%);
+  }
+
+  section:not([hidden]) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(200px, 32%);
+    gap: 32px;
+  }
+
+  #hg-preview {
+    display: grid;
+    place-items: center;
+    padding: 12px;
+    border-radius: 16px;
+    background: #f3f6f5;
+  }
+
+  #hg-preview img {
+    max-width: 100%;
+    max-height: 48vh;
+    object-fit: contain;
+  }
+
+  form, form label {
+    display: grid;
+    gap: 8px;
+    align-content: start;
+  }
+
+  form strong {
+    overflow-wrap: anywhere;
+  }
+
+  form span, output {
+    color: #586c66;
+    font-size: 14px;
+  }
+
+  form label, form button {
+    margin-top: 12px;
+  }
+
+  form input, select {
+    width: 100%;
+    padding: 10px 12px;
+    border: 1px solid #c7d5d0;
+    border-radius: 8px;
+    background: white;
+    color: inherit;
+    font: inherit;
+  }
+
+  @media (max-width: 650px) {
+    section:not([hidden]) {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 16px;
+    }
+  }
+}

@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>文件清理</title>
+  <link rel="stylesheet" href="../hgPage/hgPage.module.css">
+  <link rel="stylesheet" href="hgFileCleanup.module.css">
+  <script defer src="../hgPage/hgPage.js"></script>
+  <script defer src="hgFileCleanup.js"></script>
+</head>
+<body class="hg-page hg-file-cleanup">
+  <h1>文件清理</h1>
+  <p>按内容查找重复文件和空文件，整理后下载保留的文件。</p>
+  <label class="hg-drop">
+    <input type="file" multiple>
+    <span class="hg-art hg-folder-art" aria-hidden="true"><span></span></span>
+    <strong>拖放文件到这里</strong>
+    <span class="hg-button">选择文件</span>
+  </label>
+  <p class="hg-status" role="status"></p>
+  <section hidden>
+    <div class="hg-actions">
+      <strong id="hg-summary"></strong>
+      <button id="hg-remove" type="button">从列表移除重复和空文件</button>
+      <button id="hg-clear" type="button">清空列表</button>
+    </div>
+    <table>
+      <thead>
+        <tr><th>文件名</th><th>大小</th><th>状态</th><th>操作</th></tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+  </section>
+</body>
+</html>

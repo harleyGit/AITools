@@ -10,7 +10,7 @@
   color-scheme: light;
 
   /* ===== 1. 品牌基础色 ===== */
-  --brand-glacier: #1677FF;
+  --brand-glacier: #3478F6;
   --brand-electric: #28B4F5;
   --brand-sky: var(--brand-glacier);
   --brand-nebula: #8185F4;
@@ -24,9 +24,9 @@
   /* ===== 3. 主交互 ===== */
   --color-primary: var(--brand-glacier);
   --color-primary-hover: #4096FF;
-  --color-primary-active: #0958D9;
-  /* 白色小字需更深的已有交互蓝；悬停换深字，不改变品牌原值。 */
-  --color-primary-action: var(--color-primary-active);
+  --color-primary-active: var(--brand-glacier);
+  /* 主按钮使用品牌蓝，悬停时改用深色文字。 */
+  --color-primary-action: var(--color-primary);
   --color-primary-hover-text: var(--color-text-title);
   --color-primary-soft: #EAF4FF;
 
@@ -252,6 +252,8 @@
 
 /* 主按钮 */
 .hg-button--primary {
+  font-size: 1.1875rem;
+  font-weight: 700;
   color: var(--color-text-inverse);
   background: var(--color-primary-action);
 }

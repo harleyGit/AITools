@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>HG 工具箱</title>
+  <link rel="stylesheet" href="src/modules/pages/hgMain/hgMain.module.css">
+  <link rel="stylesheet" href="src/components/hgMenu/hgMenu.module.css">
+  <script defer src="src/components/hgMenu/hgMenu.js"></script>
+  <script defer src="src/modules/pages/hgMain/hgMain.js"></script>
+</head>
+<body class="hg-main">
+  <hg-menu></hg-menu>
+  <main>
+    <iframe id="file-cleanup" title="文件清理" src="src/modules/pages/hgFileCleanup/hgFileCleanup.html"></iframe>
+    <iframe id="image-processing" title="图片处理" src="src/modules/pages/hgImageProcessing/hgImageProcessing.html" hidden></iframe>
+  </main>
+</body>
+</html>

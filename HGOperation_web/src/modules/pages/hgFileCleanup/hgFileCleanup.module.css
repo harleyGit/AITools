@@ -1,0 +1,123 @@
+@scope (.hg-file-cleanup) {
+  .hg-folder-art {
+    position: relative;
+    width: 114px;
+    height: 76px;
+    margin: 22px 0 12px;
+    border-radius: 0 12px 12px 12px;
+    background: #319c7d;
+    box-shadow: 0 12px 18px #246c5520;
+  }
+
+  .hg-folder-art::before {
+    content: "";
+    position: absolute;
+    top: -12px;
+    left: 0;
+    width: 48px;
+    height: 15px;
+    border-radius: 10px 12px 0 0;
+    background: #319c7d;
+  }
+
+  .hg-folder-art span {
+    position: absolute;
+    inset: -16px 17px 12px;
+    border-radius: 8px;
+    background: white;
+    box-shadow: 0 0 0 1px #c7e5dc, 4px 3px 0 2px #c7e5dc;
+    transform: rotate(-8deg);
+  }
+
+  .hg-folder-art span::before {
+    content: "";
+    position: absolute;
+    top: 14px;
+    left: 12px;
+    width: 44px;
+    height: 4px;
+    background: #b6dcd0;
+    border-radius: 4px;
+    box-shadow: 0 10px #d6ebe4;
+  }
+
+  .hg-folder-art::after {
+    content: "";
+    position: absolute;
+    inset: 20px -4px 0;
+    border-radius: 10px;
+    background: linear-gradient(145deg, #8bdec1, #43b793);
+    transform: skewX(-8deg);
+    box-shadow: inset 0 2px #ffffff44;
+  }
+
+  .hg-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    align-items: center;
+    margin-bottom: 16px;
+  }
+
+  .hg-actions strong {
+    margin-right: auto;
+  }
+
+  #hg-clear {
+    background: #edf3f0;
+    color: #31594e;
+  }
+
+  #hg-clear:hover {
+    background: #e2ebe7;
+  }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    text-align: left;
+    font-size: 14px;
+  }
+
+  th, td {
+    padding: 12px 10px;
+    border-bottom: 1px solid #e1e8e5;
+  }
+
+  th {
+    background: #f5f8f7;
+    color: #526b64;
+    font-weight: 500;
+  }
+
+  th:first-child {
+    width: 55%;
+  }
+
+  td:first-child {
+    overflow-wrap: anywhere;
+  }
+
+  td a {
+    color: #126b58;
+  }
+
+  .hg-removable td:nth-child(3) {
+    color: #a15315;
+  }
+
+  @media (max-width: 500px) {
+    th, td {
+      padding: 9px 4px;
+      font-size: 13px;
+    }
+
+    th:first-child {
+      width: 40%;
+    }
+
+    th:last-child, td:last-child {
+      white-space: nowrap;
+    }
+  }
+}
