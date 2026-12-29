@@ -87,18 +87,18 @@
     min-width: 138px;
   }
 
-  :scope:has(section:not([hidden])) .hg-drop {
+  [data-panel="local"]:has(section:not([hidden])) .hg-drop {
     min-height: 0;
     flex-direction: row;
     flex-wrap: wrap;
     padding: 18px;
   }
 
-  :scope:has(section:not([hidden])) .hg-art {
+  [data-panel="local"]:has(section:not([hidden])) .hg-art {
     display: none;
   }
 
-  :scope:has(section:not([hidden])) .hg-drop strong {
+  [data-panel="local"]:has(section:not([hidden])) .hg-drop strong {
     font-size: 15px;
   }
 
@@ -117,6 +117,96 @@
 
   section {
     margin-top: 24px;
+  }
+
+  [hidden] {
+    display: none !important;
+  }
+
+  .hg-modes {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 22px;
+    margin: 20px 0 26px;
+    border-bottom: 1px solid #dfe8e4;
+  }
+
+  .hg-modes button {
+    padding: 10px 0 12px;
+    border-radius: 0;
+    border-bottom: 3px solid transparent;
+    background: transparent;
+    color: #536a62;
+  }
+
+  .hg-modes button:enabled:hover, .hg-modes button[aria-pressed="true"] {
+    border-bottom-color: #126b58;
+    color: #126b58;
+  }
+
+  .hg-notice {
+    margin: 18px 0;
+    padding: 12px 16px;
+    background: #f5f8f7;
+    border-radius: 10px;
+    overflow-wrap: anywhere;
+  }
+
+  .hg-notice a, .hg-report a {
+    color: #126b58;
+  }
+
+  .hg-fields, .hg-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: 14px;
+  }
+
+  .hg-fields > label {
+    display: grid;
+    gap: 6px;
+    flex: 1 1 140px;
+    min-width: 0;
+    font-weight: 500;
+  }
+
+  .hg-fields .hg-wide {
+    flex-basis: 310px;
+  }
+
+  .hg-fields input, .hg-fields select, dialog input {
+    width: 100%;
+    min-width: 0;
+    height: 44px;
+    padding: 8px 12px;
+    border: 1px solid #c7d5d0;
+    border-radius: 8px;
+    background: white;
+    color: inherit;
+    font: inherit;
+  }
+
+  .hg-toolbar {
+    align-items: center;
+    margin: 20px 0 12px;
+  }
+
+  .hg-toolbar strong {
+    margin-right: auto;
+  }
+
+  .hg-secondary, .hg-secondary:hover {
+    background: #edf3f0;
+    color: #245547;
+  }
+
+  .hg-secondary:hover {
+    background: #e1ebe6;
+  }
+
+  .hg-error {
+    color: #a03521;
   }
 
   @media (max-width: 500px) {

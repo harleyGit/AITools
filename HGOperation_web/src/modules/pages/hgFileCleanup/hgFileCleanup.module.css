@@ -106,6 +106,103 @@
     color: #a15315;
   }
 
+  [data-panel="junk"] .hg-fields label {
+    max-width: 220px;
+  }
+
+  #hg-task-status {
+    margin: 16px 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .hg-report pre, dialog pre {
+    margin: 0;
+    padding: 18px;
+    max-height: 50vh;
+    overflow: auto;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    border-radius: 12px;
+    background: #f5f8f7;
+    font: 14px/1.8 system-ui, sans-serif;
+  }
+
+  pre:empty, #hg-candidates:empty {
+    display: none;
+  }
+
+  #hg-candidates {
+    border-top: 1px solid #e1e8e5;
+  }
+
+  #hg-candidates label {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 14px 6px;
+    border-bottom: 1px solid #e1e8e5;
+    overflow-wrap: anywhere;
+  }
+
+  #hg-candidates input {
+    flex: 0 0 18px;
+    height: 18px;
+    accent-color: #126b58;
+  }
+
+  #hg-candidates strong {
+    display: block;
+    font-weight: 500;
+  }
+
+  #hg-candidates small {
+    color: #586c66;
+  }
+
+  #hg-candidates label:has(:checked) {
+    background: #edf8f3;
+  }
+
+  .hg-danger {
+    background: #ad382c;
+  }
+
+  .hg-danger:hover {
+    background: #93291f;
+  }
+
+  dialog {
+    width: min(560px, 94%);
+    padding: 24px;
+    border: 0;
+    border-radius: 16px;
+    color: inherit;
+  }
+
+  dialog::backdrop {
+    background: #0d251c66;
+  }
+
+  dialog h2 {
+    margin: 0;
+    font-size: 21px;
+  }
+
+  dialog p {
+    margin: 12px 0;
+  }
+
+  dialog pre {
+    max-height: 32vh;
+    margin-bottom: 20px;
+  }
+
+  dialog .hg-toolbar {
+    justify-content: end;
+    margin-bottom: 0;
+  }
+
   @media (max-width: 500px) {
     th, td {
       padding: 9px 4px;

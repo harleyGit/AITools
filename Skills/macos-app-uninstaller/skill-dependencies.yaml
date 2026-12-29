@@ -1,0 +1,12 @@
+schema_version: "1.0.0"
+skill:
+  name: macos-app-uninstaller
+  version: "1.0.0"
+framework:
+  name: dev_general_skill
+  version: "^1.0.0"
+modules: []
+policy:
+  inherit_global: true
+  allow_required_override: false
+  validate_before_completion: true

@@ -22,15 +22,85 @@ function hgSelectFiles(processFiles) {
     }
   }
 
-  fileInput.addEventListener('change', () => select(Array.from(fileInput.files)));
-  dropZone.addEventListener('dragover', event => {
+  hgPicker(dropZone, select);
+}
+
+function hgPicker(zone, select) {
+  const input = zone.querySelector('input');
+  input.addEventListener('change', () => select(Array.from(input.files)));
+  zone.addEventListener('dragover', event => {
     event.preventDefault();
-    dropZone.classList.add('hg-dragging');
+    zone.classList.add('hg-dragging');
   });
-  dropZone.addEventListener('dragleave', () => dropZone.classList.remove('hg-dragging'));
-  dropZone.addEventListener('drop', event => {
+  zone.addEventListener('dragleave', () => zone.classList.remove('hg-dragging'));
+  zone.addEventListener('drop', event => {
     event.preventDefault();
-    dropZone.classList.remove('hg-dragging');
-    select(Array.from(event.dataTransfer.files));
+    zone.classList.remove('hg-dragging');
+    if (!input.disabled) select(Array.from(event.dataTransfer.files));
   });
+}
+
+const hgModes = document.querySelector('.hg-modes');
+let hgSession;
+
+function hgSwitch(mode) {
+  for (const button of hgModes.querySelectorAll('button')) {
+    button.setAttribute('aria-pressed', String(button.dataset.mode === mode));
+  }
+  for (const panel of document.querySelectorAll('[data-panel]')) {
+    panel.hidden = !panel.dataset.panel.split(' ').includes(mode);
+  }
+}
+
+async function hgInit(changeMode) {
+  const notice = document.querySelector('.hg-notice');
+  const buttons = hgModes.querySelectorAll('button');
+  function select(mode) {
+    hgSwitch(mode);
+    changeMode(mode);
+  }
+  hgModes.addEventListener('click', event => {
+    if (event.target.dataset.mode) select(event.target.dataset.mode);
+  });
+  if (location.protocol === 'file:') {
+    notice.hidden = false;
+    select('local');
+    return;
+  }
+  try {
+    const response = await fetch('/api/session', { headers: { 'X-HG-Client': 'web' } });
+    hgSession = response.headers.get('X-HG-Session');
+    if (!response.ok || !hgSession) throw new Error();
+    const apps = (await response.text()).split('\0').filter(Boolean).sort((a, b) => a.localeCompare(b, 'zh-CN'));
+    for (const button of buttons) button.disabled = false;
+    select(buttons[0].dataset.mode);
+    return { apps };
+  } catch {
+    notice.hidden = false;
+    select('local');
+  }
+}
+
+async function hgRequest(path, input) {
+  const headers = { 'X-HG-Session': hgSession };
+  if (input instanceof FormData) {
+    const files = [];
+    const options = {};
+    for (const [key, value] of input) {
+      if (value instanceof File) {
+        if (value.size) files.push(value);
+      } else {
+        options[key] = value;
+      }
+    }
+    // 首行描述文件边界，后面按列表顺序传输原始字节，避免用文件名或分隔符拆分二进制内容。
+    options.files = files.map(file => ({ size: file.size, ext: file.name.split('.').pop().toLowerCase() }));
+    input = new Blob([JSON.stringify(options), '\n', ...files], { type: 'application/octet-stream' });
+  } else {
+    headers['Content-Type'] = 'application/json';
+    input = JSON.stringify(input);
+  }
+  const response = await fetch(`/api/${path}`, { method: 'POST', headers, body: input });
+  if (!response.ok) throw new Error(await response.text());
+  return response;
 }

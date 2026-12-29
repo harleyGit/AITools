@@ -60,26 +60,26 @@
     object-fit: contain;
   }
 
-  form, form label {
+  [data-panel="local"] form, [data-panel="local"] form label {
     display: grid;
     gap: 8px;
     align-content: start;
   }
 
-  form strong {
+  [data-panel="local"] form strong {
     overflow-wrap: anywhere;
   }
 
-  form span, output {
+  [data-panel="local"] form span, output {
     color: #586c66;
     font-size: 14px;
   }
 
-  form label, form button {
+  [data-panel="local"] form label, [data-panel="local"] form button {
     margin-top: 12px;
   }
 
-  form input, select {
+  [data-panel="local"] form input, [data-panel="local"] select {
     width: 100%;
     padding: 10px 12px;
     border: 1px solid #c7d5d0;
@@ -87,6 +87,78 @@
     background: white;
     color: inherit;
     font: inherit;
+  }
+
+  #hg-batch {
+    min-height: 245px;
+    padding: 26px 14px;
+    gap: 12px;
+  }
+
+  #hg-batch small {
+    color: #586c66;
+  }
+
+  #hg-batch.hg-compact {
+    min-height: 0;
+    flex-direction: row;
+    flex-wrap: wrap;
+    padding: 16px;
+  }
+
+  #hg-batch.hg-compact .hg-picture-art, #hg-batch.hg-compact small {
+    display: none;
+  }
+
+  #hg-batch.hg-compact strong {
+    font-size: 15px;
+  }
+
+  #hg-order {
+    padding: 0;
+    margin: 16px 0 24px;
+  }
+
+  #hg-order li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 0;
+    border-bottom: 1px solid #e1e8e5;
+  }
+
+  #hg-order img {
+    width: 52px;
+    height: 42px;
+    object-fit: contain;
+    border-radius: 6px;
+    background: #f3f6f5;
+  }
+
+  #hg-order span {
+    flex: 1 1 140px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  #hg-order button {
+    padding: 6px 10px;
+    font-size: 14px;
+  }
+
+  #hg-media-status {
+    margin: 16px 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  #hg-output-preview img, #hg-output-preview video {
+    display: block;
+    max-width: 100%;
+    max-height: 60vh;
+    margin: auto;
+    object-fit: contain;
   }
 
   @media (max-width: 650px) {

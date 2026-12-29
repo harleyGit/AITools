@@ -8,9 +8,18 @@
   <link rel="stylesheet" href="hgImageProcessing.module.css">
   <script defer src="../hgPage/hgPage.js"></script>
   <script defer src="hgImageProcessing.js"></script>
+  <script defer src="hgMediaTools.js"></script>
 </head>
 <body class="hg-page hg-image-processing">
   <h1>图片处理</h1>
+  <p class="hg-notice" hidden>双击项目目录中的 <code>hgStart.command</code> 启动媒体脚本。服务已启动时可直接<a href="http://127.0.0.1:47831/HGMain.html#image-processing" target="_top">打开本机工具箱</a>。</p>
+  <nav class="hg-modes" aria-label="媒体工具">
+    <button data-mode="collage" type="button" disabled>图片拼接</button>
+    <button data-mode="pdf" type="button" disabled>A4 PDF</button>
+    <button data-mode="video" type="button" disabled>视频处理</button>
+    <button data-mode="local" type="button">缩放与转换</button>
+  </nav>
+  <div data-panel="local" hidden>
   <p>按原图比例调整尺寸，导出 PNG、JPEG 或 WebP 图片。</p>
   <label class="hg-drop">
     <input type="file" accept="image/png,image/jpeg,image/webp">
@@ -38,5 +47,50 @@
       <button type="submit">下载图片</button>
     </form>
   </section>
+  </div>
+  <div data-panel="collage pdf video" hidden>
+    <form id="hg-media">
+      <div data-panel="collage pdf">
+        <p data-panel="collage">按列表顺序拼接图片，可调整布局和单元格尺寸。</p>
+        <p data-panel="pdf">每张图片占一页，按原图比例居中排版。调整列表顺序即可调整页序。</p>
+        <label class="hg-drop" id="hg-batch">
+          <input type="file" multiple accept=".png,.jpg,.jpeg,.webp,.bmp,.tif,.tiff">
+          <span class="hg-picture-art" aria-hidden="true"><span></span></span>
+          <strong>拖放图片到这里</strong>
+          <span class="hg-button">添加图片</span>
+          <small>PNG、JPEG、WebP、BMP、TIFF · 最多 24 张，合计 100 MB</small>
+        </label>
+        <ol id="hg-order"></ol>
+      </div>
+      <div class="hg-fields" data-panel="collage">
+        <label>布局<select name="mode"><option value="grid">网格</option><option value="h">横向</option><option value="v">纵向</option></select></label>
+        <label id="hg-cols">列数<input type="number" name="cols" min="1" max="24" value="2" required></label>
+        <label>单元格（像素）<input name="cell" placeholder="自动或 1280x720" pattern="[0-9]{1,5}x[0-9]{1,5}"></label>
+        <label>背景<select name="bg"><option value="white">白色</option><option value="black">黑色</option></select></label>
+        <label>格式<select name="format"><option value="png">PNG</option><option value="jpg">JPEG</option></select></label>
+        <label>压缩<select name="compress"><option value="on">标准</option><option value="off">最高质量</option><option value="match">接近原文件大小</option></select></label>
+        <label id="hg-quality" hidden>JPEG 质量（1 最佳）<input type="number" name="quality" value="3" min="1" max="31" required></label>
+      </div>
+      <div class="hg-fields" data-panel="pdf" hidden>
+        <label>纸张方向<select name="orientation"><option value="portrait">A4 竖版</option><option value="landscape">A4 横版</option></select></label>
+        <label>分辨率（DPI）<input name="dpi" type="number" min="72" max="300" value="300" required></label>
+        <label>页边距（300 DPI 像素）<input name="margin" type="number" min="0" max="1200" value="120" required></label>
+      </div>
+      <div data-panel="video" hidden>
+        <p>选择本地 MP4 或输入公开 HTTPS MP4 直链。可生成适合 QuickTime 播放的文件。</p>
+        <div class="hg-fields">
+          <label class="hg-wide">视频链接<input name="url" type="url" placeholder="https://…/video.mp4"></label>
+          <label class="hg-wide">本地 MP4（最大 100 MB）<input name="video" type="file" accept=".mp4"></label>
+          <label>输出方式<select name="quicktime"><option value="on">QuickTime 兼容</option><option value="off">保留编码</option></select></label>
+        </div>
+      </div>
+      <div class="hg-toolbar"><button type="submit" id="hg-generate">生成拼图</button></div>
+    </form>
+    <p id="hg-media-status" role="status"></p>
+    <div id="hg-output" hidden>
+      <div class="hg-toolbar"><strong id="hg-output-size"></strong><a class="hg-button" id="hg-download">下载文件</a></div>
+      <div id="hg-output-preview"></div>
+    </div>
+  </div>
 </body>
 </html>

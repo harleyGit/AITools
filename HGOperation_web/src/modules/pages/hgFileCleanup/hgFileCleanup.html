@@ -8,9 +8,80 @@
   <link rel="stylesheet" href="hgFileCleanup.module.css">
   <script defer src="../hgPage/hgPage.js"></script>
   <script defer src="hgFileCleanup.js"></script>
+  <script defer src="hgMacCleanup.js"></script>
 </head>
 <body class="hg-page hg-file-cleanup">
   <h1>文件清理</h1>
+  <p class="hg-notice" hidden>双击项目目录中的 <code>hgStart.command</code> 启动清理脚本。服务已启动时可直接<a href="http://127.0.0.1:47831/HGMain.html" target="_top">打开本机工具箱</a>。</p>
+  <nav class="hg-modes" aria-label="清理工具">
+    <button type="button" data-mode="junk" disabled>缓存与日志</button>
+    <button type="button" data-mode="uninstall" disabled>应用卸载</button>
+    <button type="button" data-mode="files" disabled>大文件</button>
+    <button type="button" data-mode="folders" disabled>大目录</button>
+    <button type="button" data-mode="pods" disabled>CocoaPods</button>
+    <button type="button" data-mode="local">重复文件</button>
+  </nav>
+  <div data-panel="junk uninstall files folders pods" hidden>
+    <form id="hg-scan">
+      <div data-panel="junk">
+        <p>扫描当前用户的缓存、日志和疑似残留。只有普通缓存和日志可以勾选清理。</p>
+        <div class="hg-fields">
+          <label>未更新天数<input name="days" type="number" min="1" max="36500" value="30" placeholder="留空扫描全部"></label>
+          <button type="button" class="hg-secondary" data-days="30">30 天</button>
+          <button type="button" class="hg-secondary" data-days="90">90 天</button>
+          <button type="button" class="hg-secondary" data-days="">全部时间</button>
+        </div>
+      </div>
+      <div data-panel="uninstall" hidden>
+        <p>预览应用本体及关联的设置、数据库、备份和缓存。已卸载的应用可按已核实的 Bundle ID 查找残留。</p>
+        <div class="hg-fields">
+          <label>查找方式<select name="kind"><option value="app">应用名称或路径</option><option value="bundle">Bundle ID</option></select></label>
+          <label class="hg-wide">目标应用<input name="name" list="hg-apps" required placeholder="选择应用或输入名称"></label>
+          <datalist id="hg-apps"></datalist>
+        </div>
+      </div>
+      <div data-panel="files folders" hidden>
+        <p>按磁盘占用查找大文件或目录。扫描只读，父子目录的占用有重叠。</p>
+        <div class="hg-fields">
+          <label class="hg-wide">扫描目录<input name="root" value="~" required></label>
+          <label>超过（MB）<input type="number" name="threshold" value="200" min="1" max="1000000" required></label>
+          <label class="hg-wide">排除目录<input name="exclude" placeholder="选填，目录扫描仅限直接子目录"></label>
+        </div>
+      </div>
+      <div data-panel="pods" hidden>
+        <p>按 Pod 分组预览旧版本。每组保留近期使用的全部版本，并补足最低保留数。</p>
+        <div class="hg-fields">
+          <label>保留天数<input name="days" type="number" value="15" min="1" max="36500" required></label>
+          <label>每组至少保留<select name="keep"><option value="3">3 项</option><option value="2">2 项</option></select></label>
+        </div>
+      </div>
+      <div class="hg-toolbar"><button type="submit" id="hg-start">开始扫描</button></div>
+    </form>
+    <p id="hg-task-status" role="status"></p>
+    <div class="hg-report" hidden>
+      <div class="hg-toolbar">
+        <strong id="hg-count"></strong>
+        <button class="hg-secondary" type="button" id="hg-save">下载报告</button>
+        <button type="button" class="hg-danger" id="hg-delete" disabled>确认清理</button>
+      </div>
+      <div id="hg-candidates"></div>
+      <pre id="hg-report"></pre>
+    </div>
+    <dialog id="hg-confirm">
+      <h2>永久删除所列项目？</h2>
+      <p>删除会跳过废纸篓。请先核对清单，备份需要保留的数据。</p>
+      <p id="hg-magpie" hidden>Magpie 完整清理前，请先断开接入的 Agent 并恢复其配置。</p>
+      <pre id="hg-targets"></pre>
+      <form id="hg-confirm-form">
+        <label>输入 DELETE 确认<input name="confirmation" autocomplete="off" required pattern="DELETE"></label>
+        <div class="hg-toolbar">
+          <button type="button" class="hg-secondary" id="hg-cancel">取消</button>
+          <button type="submit" class="hg-danger">永久删除</button>
+        </div>
+      </form>
+    </dialog>
+  </div>
+  <div data-panel="local" hidden>
   <p>按内容查找重复文件和空文件，整理后下载保留的文件。</p>
   <label class="hg-drop">
     <input type="file" multiple>
@@ -32,5 +103,6 @@
       <tbody></tbody>
     </table>
   </section>
+  </div>
 </body>
 </html>

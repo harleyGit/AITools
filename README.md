@@ -24,7 +24,13 @@
 
 ## 媒体工具
 
-示例：`$ffmpeg-tools 把这个目录的图片整理成 A4 PDF，每页一张`。具体用法见 [ffmpeg-tools](Skills/ffmpeg-tools/SKILL.md)；Codex 分发包安装见 [分发说明](ffmpeg工具skill/ffmpeg-tools脚本使用说明.md)。
+示例 `$ffmpeg-tools 把这个目录的图片整理成 A4 PDF，每页一张`。媒体脚本、终端用法和 ZIP 安装说明均在同一 Skill 中。[FFmpeg 脚本手册](Skills/ffmpeg-tools/scripts/README.md)
+
+## macOS 清理和本机工具箱
+
+应用卸载、废纸篓恢复、缓存裁剪和只读扫描统一由 `macos-app-uninstaller` 提供。[macOS 清理脚本手册](Skills/macos-app-uninstaller/scripts/README.md)
+
+HG 工具箱在本机网页中调用这两个 Skill。双击 `HGOperation_web/hgStart.command` 启动。[HG 工具箱使用说明](HGOperation_web/hgREADME.md)
 
 > <h1 id="笔记整理技能study-note-cleanup">笔记整理技能study-note-cleanup</h1>
 <br/>

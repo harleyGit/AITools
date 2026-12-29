@@ -1,0 +1,332 @@
+#!/usr/bin/env bash
+# WHAT: 选择 Bash 解释器；HOW: 由 env 从 PATH 查找 bash；WHY: 兼容 macOS 系统提供的 Bash 3.2。
+
+# WHAT: 设置管道和文件权限；HOW: 启用 pipefail 并使用 umask 077；WHY: 处理失败应可见，上传文件只供当前用户读取。
+set -o pipefail
+# WHAT: 保护临时资料；HOW: 限制新文件的权限掩码；WHY: 上传文件可能含有个人照片。
+umask 077
+# WHAT: 定位媒体脚本；HOW: 按当前脚本位置解析真实目录；WHY: 从任意目录运行都能复用 Skill 脚本。
+scripts=$(cd -P -- "$(dirname -- "$0")" && pwd -P) || exit 1
+
+# WHAT: 定义错误报告；HOW: 接收一条提示并按运行方式选择输出；WHY: 浏览器与终端使用不同输出协议。
+fail() {
+    # WHAT: 判断请求形式；HOW: 检查 CGI 环境变量；WHY: 浏览器请求需要返回 HTTP 状态。
+    if [[ -n ${GATEWAY_INTERFACE:-} ]]; then
+        # WHAT: 返回浏览器错误；HOW: 用纯文本发送状态和错误内容；WHY: 来自文件名的文字不能作为 HTML 执行。
+        printf 'Status: 400 Bad Request\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n%s\n' "$1"
+    # WHAT: 处理终端错误；HOW: 进入普通命令行分支；WHY: 标准输出可能被调用者重定向。
+    else
+        # WHAT: 报告终端错误；HOW: 将提示写入标准错误；WHY: 输出流可继续用作处理结果。
+        printf '%s\n' "$1" >&2
+    # WHAT: 结束分支；HOW: 闭合条件；WHY: 随后统一终止失败操作。
+    fi
+    # WHAT: 停止当前任务；HOW: 用非零状态退出；WHY: 无效请求不应生成可下载文件。
+    exit 1
+    # WHAT: 完成错误函数；HOW: 闭合函数；WHY: 后续校验可以共用失败入口。
+}
+
+# WHAT: 提供终端调用；HOW: 在普通 Shell 中解析一个固定子命令；WHY: 用户可从命令行单独练习同一能力。
+if [[ -z ${GATEWAY_INTERFACE:-} ]]; then
+    # WHAT: 选择媒体工具；HOW: 将子命令映射到固定的脚本文件；WHY: 技能只允许列出的媒体操作。
+    case "${1:-}" in
+        # WHAT: 选择图片拼接；HOW: 匹配 collage；WHY: 参数仍由 compose-images 解释。
+        collage) tool=compose-images.sh ;;
+        # WHAT: 选择 PDF 转换；HOW: 匹配 pdf；WHY: 页序与纸张设置由同一个脚本处理。
+        pdf) tool=images-to-a4-pdf.sh ;;
+        # WHAT: 选择视频入口；HOW: 匹配 video；WHY: 终端可使用该工具的完整参数。
+        video) tool=download-video.sh ;;
+        # WHAT: 展示子命令帮助；HOW: 匹配空参数、-h 或 --help；WHY: 新用户可以先了解使用方式。
+        '' | -h | --help)
+            # WHAT: 打印终端示例；HOW: 将命令格式与例子分行输出；WHY: 明确选项应交给哪一个工具。
+            printf '%s\n' '用法：web-media.sh <collage|pdf|video> [原脚本参数]' '示例：web-media.sh collage --mode v --output strip.png 1.png 2.png'
+            # WHAT: 退出帮助模式；HOW: 返回成功；WHY: 打印说明无需打开文件。
+            exit 0
+            # WHAT: 结束帮助分支；HOW: 使用 case 终止符；WHY: 其他值转入失败处理。
+            ;;
+        # WHAT: 拒绝未注册工具；HOW: 使用默认分支；WHY: 用户不能指定任意命令。
+        *) fail '未知媒体工具，请使用 --help。' ;;
+            # WHAT: 完成工具选择；HOW: 关闭 case；WHY: 剩余参数可原样传给目标脚本。
+    esac
+    # WHAT: 移除子命令；HOW: 用 shift 去掉第一个位置参数；WHY: 目标脚本只收到自己的参数。
+    shift
+    # WHAT: 执行媒体脚本；HOW: 传递路径和带引号的参数数组；WHY: 保留文件名空格和真实退出状态。
+    exec /bin/bash "$scripts/$tool" "$@"
+# WHAT: 结束终端入口；HOW: 闭合模式检查；WHY: 只有网页请求继续解析 CGI 参数。
+fi
+
+# WHAT: 校验浏览器请求；HOW: 比对主机、Origin、方法和会话；WHY: 阻止外部网站发起本机媒体处理。
+[[ ${HTTP_HOST:-} == 127.0.0.1:47831 && ${HTTP_ORIGIN:-} == http://127.0.0.1:47831 && ${HTTP_X_HG_SESSION:-} == "$HG_SESSION" && "$REQUEST_METHOD" == POST && "$SCRIPT_NAME" == /api/media && -z ${PATH_INFO:-} ]] || fail '请从本机工具箱打开媒体页面。'
+# WHAT: 限制上传请求；HOW: 要求二进制类型且请求体最多 100 MiB；WHY: 上传内容无需被解释成表单或命令。
+[[ ${CONTENT_TYPE:-} == application/octet-stream && ${CONTENT_LENGTH:-} =~ ^[1-9][0-9]{0,8}$ && $CONTENT_LENGTH -le 104857600 ]] || fail '请求无效或文件超过 100 MB。'
+# WHAT: 设置工具搜索路径；HOW: 从启动器取得固定目录；WHY: CGI 也能找到 FFmpeg 和系统自带命令。
+export PATH="$HG_PATH"
+# WHAT: 创建本次工作区；HOW: 用 mktemp 获取私有子目录；WHY: 输入、输出和报告不会与其他任务重名。
+work=$(mktemp -d "$HG_RUNTIME/media.XXXXXXXX") || fail '无法创建临时目录。'
+# WHAT: 回收上传和结果；HOW: 在脚本退出时删除本次目录；WHY: 复用工具时不会遗留用户文件。
+trap 'rm -rf -- "$work"' EXIT
+# WHAT: 限制脚本的临时文件位置；HOW: 将 TMPDIR 指向本次工作区；WHY: 子命令产生的文件也随任务清理。
+export TMPDIR="$work"
+# WHAT: 保存原始正文；HOW: 将标准输入复制到文件；WHY: 后续按字节偏移提取每个文件。
+cat >"$work/upload" || fail '无法读取上传内容。'
+# WHAT: 校验传输完整性；HOW: 用 stat 核对实际大小与 Content-Length；WHY: 请求中断时不能处理不完整文件。
+[[ $(/usr/bin/stat -f %z "$work/upload") == "$CONTENT_LENGTH" ]] || fail '上传未完成。'
+# WHAT: 读取元数据；HOW: 在 C 环境中用 read 取首行的最多 8192 字节；WHY: 计算文件偏移时需以字节为单位。
+LC_ALL=C IFS= read -r -n 8192 metadata <"$work/upload" || fail '缺少上传参数。'
+# WHAT: 计算首个文件位置；HOW: 统计元数据字节并加上换行及一基偏移；WHY: tail -c +N 从第 N 个字节开始读取。
+offset=$(LC_ALL=C printf '%s' "$metadata" | wc -c | tr -d ' ') || fail '上传参数无效。'
+# WHAT: 跨过正文首行；HOW: 在元数据大小基础上加二；WHY: 一个字节为换行，一个是 tail 的起始编号。
+offset=$((offset + 2))
+# WHAT: 保存参数对象；HOW: 把首行写入独立文件；WHY: plutil 不需要读取其余二进制数据。
+printf '%s' "$metadata" >"$work/options" || fail '无法保存上传参数。'
+# WHAT: 读取上传参数；HOW: 用 plutil 按指定类型提取 JSON 字段；WHY: 参数和文件内容不能参与 Shell 展开。
+field() {
+    # WHAT: 输出字段值；HOW: 用 raw 提取指定名称及类型；WHY: 间接传入布尔、数组或对象会失败。
+    /usr/bin/plutil -extract "$1" raw -expect "${2:-string}" -o - "$work/options" 2>/dev/null
+    # WHAT: 完成字段函数；HOW: 闭合函数体；WHY: 媒体选项可以使用同一解析方式。
+}
+# WHAT: 读取处理类别；HOW: 从元数据取 type；WHY: 仅图片拼接、PDF 和视频可进入下一步。
+type=$(field type) || fail '缺少媒体类型。'
+# WHAT: 读取文件总数；HOW: 提取 files 数组长度；WHY: 通过显式数量确定需要提取的文件。
+count=$(field files array) || fail '缺少文件列表。'
+# WHAT: 核对操作与文件数量；HOW: 用类目选项分别检查输入；WHY: 拼接至少两张图，PDF 至少一张图，视频最多一个文件。
+case "$type" in
+    # WHAT: 限制拼接数量；HOW: 比较二至二十四张；WHY: 控制多路解码内存和处理时间。
+    collage) ((count >= 2 && count <= 24)) || fail '拼接需要 2 至 24 张图片。' ;;
+    # WHAT: 限制 PDF 数量；HOW: 比较一至二十四张；WHY: 每张图片对应一个页面。
+    pdf) ((count >= 1 && count <= 24)) || fail 'PDF 需要 1 至 24 张图片。' ;;
+    # WHAT: 检查视频文件数；HOW: 允许零个或一个上传；WHY: 零个时可使用公开 MP4 直链。
+    video) ((count <= 1)) || fail '每次只能处理一个视频。' ;;
+    # WHAT: 拒绝未知处理；HOW: 使用默认分支；WHY: 不能由客户端选择其他可执行文件。
+    *) fail '未知媒体操作。' ;;
+        # WHAT: 完成初步验证；HOW: 闭合 case；WHY: 现在可以按文件描述提取字节。
+esac
+# WHAT: 准备文件参数；HOW: 初始化 Bash 数组；WHY: 文件须按网页顺序传给拼接器和 PDF 脚本。
+inputs=()
+# WHAT: 逐个提取上传文件；HOW: 根据元数据中的大小和扩展名切割正文；WHY: 原始文件名不需要参与临时路径生成。
+for ((i = 0; i < count; i++)); do
+    # WHAT: 读取文件大小；HOW: 提取整数并检查数值；WHY: 不能从外部传递表达式到 Bash 算术。
+    size=$(field "files.$i.size" integer) || fail '文件大小无效。'
+    # WHAT: 校验文件边界；HOW: 限制文件大小且不能超出请求体；WHY: 防止解析错误时混入下一份文件。
+    [[ "$size" =~ ^[1-9][0-9]{0,8}$ && $((offset + size - 1)) -le $CONTENT_LENGTH ]] || fail '文件边界无效。'
+    # WHAT: 获取文件扩展名；HOW: 从对应描述项读取后缀；WHY: 文件类型必须与处理方式一致。
+    ext=$(field "files.$i.ext") || fail '缺少扩展名。'
+    # WHAT: 验证格式白名单；HOW: 以工具类别和扩展名组合匹配；WHY: 拒绝任意路径片段与不支持的媒体格式。
+    case "$type:$ext" in
+        # WHAT: 允许标准图片；HOW: 匹配拼接或 PDF 及常见扩展名；WHY: 这些格式可由 FFmpeg 解码。
+        collage:png | collage:jpg | collage:jpeg | collage:webp | collage:bmp | collage:tif | collage:tiff | pdf:png | pdf:jpg | pdf:jpeg | pdf:webp | pdf:bmp | pdf:tif | pdf:tiff) ;;
+        # WHAT: 允许 MP4 视频；HOW: 将视频上传后缀限制为 mp4；WHY: 后续强制按 MP4 容器读取。
+        video:mp4) ;;
+        # WHAT: 拒绝不支持的格式；HOW: 在默认分支返回提示；WHY: 扩展名也用来构造临时文件路径。
+        *) fail '不支持此文件格式。' ;;
+            # WHAT: 完成扩展名验证；HOW: 关闭分支；WHY: 后续可安全使用规范化后缀。
+    esac
+    # WHAT: 生成临时文件名；HOW: 用序号和受限后缀组成路径；WHY: 保证 PDF 自然排序等于网页顺序。
+    file="$work/$((i + 1)).$ext"
+    # WHAT: 切出原始字节；HOW: tail 跳到偏移，head 截取指定长度；WHY: head 提前读完后，tail 的正常断管不能当作失败。
+    (
+        # WHAT: 允许正常断管；HOW: 仅在子进程关闭 pipefail；WHY: head 读够字节后 tail 可能收到 SIGPIPE。
+        set +o pipefail
+        # WHAT: 复制指定文件范围；HOW: 用 tail 定位首字节并让 head 限制长度；WHY: 保存过程不读取其他文件的内容。
+        tail -c "+$offset" "$work/upload" | head -c "$size" >"$file"
+        # WHAT: 结束切割子进程；HOW: 保留 head 的退出状态；WHY: 写入失败必须中止上传。
+    ) || fail '无法拆分上传文件。'
+    # WHAT: 复核切割结果；HOW: 比较新文件与预期大小；WHY: 读取错误或不完整文件不能交给 FFmpeg。
+    [[ $(/usr/bin/stat -f %z "$file") == "$size" ]] || fail '上传文件不完整。'
+    # WHAT: 记录文件位置；HOW: 把路径追加到参数数组；WHY: 按用户调整后的顺序交给工具。
+    inputs+=("$file")
+    # WHAT: 移动到下一文件；HOW: 将偏移加上本文件长度；WHY: 二进制正文没有额外的分隔字符。
+    offset=$((offset + size))
+    # WHAT: 完成文件循环；HOW: 闭合循环；WHY: 全部上传资料已转换为独立路径。
+done
+# WHAT: 验证文件区域末尾；HOW: 将最终一基偏移与请求长度比较；WHY: 防止清单漏计文件或额外数据。
+((offset == CONTENT_LENGTH + 1)) || fail '上传内容与文件列表不符。'
+# WHAT: 释放上传副本；HOW: 只删除本次请求的原始正文文件；WHY: 已切出的文件将作为后续输入。
+rm -- "$work/upload"
+
+# WHAT: 检查本地图像元数据；HOW: 查询 FFmpeg 识别的编码和尺寸；WHY: 扩展名相同也可能包含错误格式或过大的画布。
+probe_image() {
+    # WHAT: 读取图像属性；HOW: ffprobe 只允许本地文件协议和支持的图像解复用器；WHY: 上传数据不能让探测器联网或读取播放列表。
+    ffprobe -v error -protocol_whitelist file -format_whitelist png_pipe,jpeg_pipe,webp_pipe,bmp_pipe,tiff_pipe -select_streams v:0 -show_entries stream=codec_name,width,height -of csv=p=0 "$1"
+    # WHAT: 完成探测函数；HOW: 关闭函数；WHY: 输入文件和拼接结果可以共用验证。
+}
+# WHAT: 处理图片限制；HOW: 仅对拼接和 PDF 逐图探测；WHY: 视频使用独立的 MP4 验证。
+if [[ "$type" != video ]]; then
+    # WHAT: 初始化尺寸统计；HOW: 将累计像素和最大宽高置零；WHY: 用于约束解码和输出尺寸。
+    pixels=0 max_w=0 max_h=0
+    # WHAT: 枚举图片；HOW: 逐个处理已有临时文件；WHY: 先校验所有输入再调用合成工具。
+    for file in "${inputs[@]}"; do
+        # WHAT: 探测输入；HOW: 调用本地图片探测并捕获错误；WHY: 用户应看到哪一步无法解码。
+        info=$(probe_image "$file" 2>&1) || fail "无法读取图片。$info"
+        # WHAT: 拆分图像属性；HOW: 按逗号读取编码、宽和高；WHY: 使用固定 CSV 格式即可避免解析终端说明。
+        IFS=, read -r codec width height <<<"$info"
+        # WHAT: 检查内容与扩展名；HOW: 将编码和后缀组成匹配项；WHY: 拒绝伪装成图片的其他文件。
+        case "$codec:${file##*.}" in
+            # WHAT: 接受正确图像类型；HOW: 匹配 FFmpeg 编码名和常见后缀；WHY: 不同扩展名可以对应同一编码。
+            png:png | mjpeg:jpg | mjpeg:jpeg | webp:webp | bmp:bmp | tiff:tif | tiff:tiff) ;;
+            # WHAT: 拒绝内容不符；HOW: 返回错误说明；WHY: 不能仅凭文件名决定如何解码。
+            *) fail '图片内容与扩展名不匹配。' ;;
+                # WHAT: 完成类型检查；HOW: 关闭匹配语句；WHY: 后续可以使用探测得到的尺寸。
+        esac
+        # WHAT: 限制尺寸；HOW: 要求宽高均为最多五位的正整数；WHY: 防止异常元数据溢出或产生不可处理的文件。
+        [[ "$width" =~ ^[1-9][0-9]{0,4}$ && "$height" =~ ^[1-9][0-9]{0,4}$ ]] || fail '图片分辨率无效。'
+        # WHAT: 累计输入像素；HOW: 加入本图的宽乘高；WHY: 上传体积小也可能解码成巨大图片。
+        pixels=$((pixels + width * height))
+        # WHAT: 限制累计像素；HOW: 拒绝超过 1.2 亿像素的请求；WHY: 给普通本机环境保留足够内存。
+        ((pixels <= 120000000)) || fail '图片总像素过大，请分批处理。'
+        # WHAT: 更新最大宽度；HOW: 与上一张的最大值比较；WHY: 默认拼接格子要容纳最宽的图片。
+        ((width <= max_w)) || max_w=$width
+        # WHAT: 更新最大高度；HOW: 与上一张的最大值比较；WHY: 默认拼接格子要容纳最高的图片。
+        ((height <= max_h)) || max_h=$height
+        # WHAT: 完成图片统计；HOW: 闭合循环；WHY: 处理工具只接收已核验的输入。
+    done
+# WHAT: 结束图片探测；HOW: 关闭条件；WHY: 媒体选项按类型进入各自分支。
+fi
+
+# WHAT: 读取有限范围的数字；HOW: 校验十进制字符串后比较上下限；WHY: 外部参数不能作为 Bash 表达式求值。
+number() {
+    # WHAT: 读取表单值；HOW: 从 JSON 提取指定字段；WHY: 错误的数字字段应显示准确名称。
+    local value
+    # WHAT: 获取原始数字；HOW: 用 field 读取字符串；WHY: HTML 输入可能为空或不合法。
+    value=$(field "$1") || return 1
+    # WHAT: 判断范围；HOW: 先限制数字写法再按上下界比较；WHY: 拒绝前导零及算术表达式。
+    [[ "$value" =~ ^(0|[1-9][0-9]{0,5})$ && "$value" -ge "$2" && "$value" -le "$3" ]] || return 1
+    # WHAT: 返回规范值；HOW: 输出通过验证的数字；WHY: 构造参数时无需重新转义。
+    printf '%s' "$value"
+    # WHAT: 完成数字函数；HOW: 闭合函数；WHY: 拼接和 PDF 共用数值校验。
+}
+
+# WHAT: 下载授权的公开 MP4；HOW: 验证 HTTPS 地址并固定已核验的 IPv4；WHY: 网页下载接口不能访问本机或局域网资源。
+download_mp4() {
+    # WHAT: 提取视频链接；HOW: 读取表单 URL 字段；WHY: 未上传本地文件时须明确指定来源。
+    local url host ip a b c response
+    # WHAT: 获取地址；HOW: 读取可解析的字符串；WHY: 下载命令只接受用户提交的 HTTPS 直链。
+    url=$(field url) || fail '请输入公开的 HTTPS MP4 直链。'
+    # WHAT: 限制 URL 形式；HOW: 只接受域名或 IPv4、标准 HTTPS 端口及 MP4 路径；WHY: 排除凭据、自定义协议和异常主机写法。
+    [[ "$url" =~ ^https://([A-Za-z0-9][A-Za-z0-9.-]*)(:443)?/[^[:space:]\#]*\.[mM][pP]4(\?[^[:space:]\#]*)?$ && "$url" != *\\* ]] || fail '请输入公开的 HTTPS MP4 直链。'
+    # WHAT: 保存请求主机；HOW: 从已匹配的捕获组取出域名；WHY: 用同一主机做 DNS 核验和 TLS 证书校验。
+    host=${BASH_REMATCH[1]}
+    # WHAT: 校验主机写法；HOW: 要求完整域名或四段 IPv4 地址；WHY: 禁止 curl 将短地址、整数或十六进制主机另外解释为 IP。
+    [[ "$host" =~ ^([A-Za-z0-9-]+\.)+[A-Za-z][A-Za-z0-9-]*$ || "$host" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || fail '请输入完整的公网域名或 IPv4 地址。'
+    # WHAT: 查询 IPv4；HOW: 用系统解析器获取第一个 IPv4 地址；WHY: 后续把 curl 连接绑定到已检查的地址。
+    ip=$(/usr/bin/dscacheutil -q host -a name "$host" | awk '/^ip_address: / && !seen++ {print $2}')
+    # WHAT: 处理 IPv4 数字写法；HOW: 当主机本身是数字地址时直接用它；WHY: 本机地址同样要经过公网分类。
+    [[ ! "$host" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || ip=$host
+    # WHAT: 核对 IPv4 格式；HOW: 分别捕获各段并拒绝前导零；WHY: 防止八进制或缩写绕开地址范围判断。
+    [[ "$ip" =~ ^(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})$ ]] || fail '视频地址无法解析为公网 IPv4。'
+    # WHAT: 取得地址前缀；HOW: 将匹配到的前三段赋给局部变量；WHY: 常见的保留网段由这些位确定。
+    a=${BASH_REMATCH[1]} b=${BASH_REMATCH[2]} c=${BASH_REMATCH[3]}
+    # WHAT: 拒绝非公网网络；HOW: 排除回环、私网、文档及保留地址段；WHY: 防止媒体任务访问本机或内网服务。
+    ((a > 0 && a < 224 && a != 10 && a != 127 && !(a == 100 && b >= 64 && b <= 127) && !(a == 169 && b == 254) && !(a == 172 && b >= 16 && b <= 31) && !(a == 192 && (b == 0 || b == 168)) && !(a == 198 && (b == 18 || b == 19 || b == 51)) && !(a == 203 && b == 0 && c == 113))) || fail '只允许访问公网视频地址。'
+    # WHAT: 下载到私有工作区；HOW: 禁用本地 curl 配置和代理，固定 DNS 结果并限制文件大小；WHY: 保留 TLS 校验，禁止重定向或代理改变已验证目标。
+    response=$(/usr/bin/curl -qfsS --ipv4 --noproxy '*' --proto '=https' --resolve "$host:443:$ip" --connect-timeout 15 --max-time 180 --max-filesize 536870912 -o "$1" -w '%{response_code}' -- "$url" 2>"$work/download.log") || fail '视频下载失败。请检查 HTTPS 链接、证书和 512 MB 大小限制。'
+    # WHAT: 核查响应状态；HOW: 要求 HTTP 200 和非空结果；WHY: 重定向和错误页面不能冒充视频。
+    [[ "$response" == 200 && -s "$1" ]] || fail '请输入可直接下载且无需重定向的 MP4 地址。'
+    # WHAT: 完成下载函数；HOW: 闭合函数定义；WHY: 本地视频选择时不会发起网络请求。
+}
+
+# WHAT: 选择媒体执行入口；HOW: 按已校验的 type 组织白名单参数；WHY: 浏览器不能直接传递命令行开关。
+case "$type" in
+    # WHAT: 配置图片拼接；HOW: 从表单读取布局、背景和压缩；WHY: 参数由同一个 CLI 处理。
+    collage)
+        # WHAT: 读取布局；HOW: 默认值由页面提供；WHY: 缺少选项时应提示而非猜测。
+        mode=$(field mode) || fail '请选择拼接布局。'
+        # WHAT: 读取输出类型；HOW: 提取格式值；WHY: 只生成可预览的 PNG 或 JPEG。
+        format=$(field format) || fail '请选择输出格式。'
+        # WHAT: 读取背景；HOW: 从表单取 white 或 black；WHY: 不接受可注入 FFmpeg 过滤表达式的颜色值。
+        bg=$(field bg) || fail '请选择背景。'
+        # WHAT: 读取压缩方式；HOW: 提取 compress 字段；WHY: 由脚本选择编码质量。
+        compress=$(field compress) || fail '请选择压缩方式。'
+        # WHAT: 验证布局和格式；HOW: 分别用正则匹配各自的允许值；WHY: 命令数组只包含已知参数。
+        [[ "$mode" =~ ^(grid|h|v)$ && "$format" =~ ^(png|jpg)$ && "$bg" =~ ^(white|black)$ && "$compress" =~ ^(on|off|match)$ ]] || fail '拼接选项无效。'
+        # WHAT: 确定网格列数；HOW: 只在网格模式读取列数，其余模式根据方向确定；WHY: 水平和垂直模式不需要列数输入。
+        case "$mode" in
+            # WHAT: 读取网格列数；HOW: 限定 1 至 24；WHY: 数量和图片上限一致。
+            grid) cols=$(number cols 1 24) || fail '列数应为 1 至 24 的整数。' ;;
+            # WHAT: 计算横排列数；HOW: 使用输入图片数量；WHY: 每张图片占一列。
+            h) cols=$count ;;
+            # WHAT: 计算竖排列数；HOW: 固定为一列；WHY: 所有图片垂直堆叠。
+            v) cols=1 ;;
+                # WHAT: 完成列数判断；HOW: 闭合分支；WHY: 后续验证输出尺寸。
+        esac
+        # WHAT: 构造参数数组；HOW: 使用经过白名单的布局和压缩设置；WHY: 保留各参数作为独立字面值。
+        args=(--mode "$mode" --cols "$cols" --bg "$bg" --compress "$compress")
+        # WHAT: 读取可选格子尺寸；HOW: 没有设置时使用照片最大尺寸；WHY: 保持原有自动格子行为。
+        cell=$(field cell) || cell=''
+        # WHAT: 应用用户尺寸；HOW: 在输入不为空时解析宽乘高；WHY: 用户提供较小格子时会等比缩小。
+        if [[ -n "$cell" ]]; then
+            # WHAT: 检查宽高格式；HOW: 捕获两个无前导零的正整数；WHY: 不允许尺寸字符串进入滤镜表达式。
+            [[ "$cell" =~ ^([1-9][0-9]{0,4})x([1-9][0-9]{0,4})$ ]] || fail '单元格格式应为宽x高，例如 1280x720。'
+            # WHAT: 覆盖估算尺寸；HOW: 将安全解析后的数字用于输出计算；WHY: 自定义格子大小决定最终画布。
+            max_w=${BASH_REMATCH[1]} max_h=${BASH_REMATCH[2]}
+            # WHAT: 传递格子设置；HOW: 给 CLI 添加 --cell 与 --resize contain；WHY: 居中铺放时保持原图比例。
+            args+=(--cell "$cell" --resize contain)
+        # WHAT: 结束自定义尺寸；HOW: 闭合条件；WHY: 默认尺寸也可继续计算总画布。
+        fi
+        # WHAT: 估算输出尺寸；HOW: 按有效列数和向上取整的行数乘格子尺寸；WHY: 最后一行未填满也占用整行。
+        out_w=$((max_w * (cols < count ? cols : count))) out_h=$((max_h * ((count + cols - 1) / cols)))
+        # WHAT: 限制拼接画布；HOW: 同时检查边长和总像素；WHY: 防止输入的网格或格子尺寸耗尽本机内存。
+        ((out_w <= 32768 && out_h <= 32768 && out_w * out_h <= 100000000)) || fail '拼接画布过大，请减小单元格或减少图片。'
+        # WHAT: 配置 JPEG 编码；HOW: 只在输出 JPEG 时读取质量；WHY: PNG 使用不同的压缩选项。
+        if [[ "$format" == jpg ]]; then
+            # WHAT: 核对质量范围；HOW: 接受 1 至 31 的整数；WHY: 与 FFmpeg 的 JPEG 质量参数一致。
+            quality=$(number quality 1 31) || fail 'JPEG 质量应为 1 至 31 的整数。'
+            # WHAT: 保存 JPEG 参数；HOW: 向参数数组追加质量设置；WHY: 终端与网页采用同一质量解释。
+            args+=(--jpg-quality "$quality")
+        # WHAT: 结束 JPEG 处理；HOW: 闭合条件；WHY: 可统一选择输出文件。
+        fi
+        # WHAT: 设置结果名称；HOW: 按所选格式创建固定文件名；WHY: 下载名称不需要信任输入图片名。
+        output="collage.$format" mime=image/png tool=compose-images.sh
+        # WHAT: 更新响应类型；HOW: JPEG 时改用 image/jpeg；WHY: 浏览器能正确显示预览。
+        [[ "$format" != jpg ]] || mime=image/jpeg
+        # WHAT: 整理输入和输出；HOW: 追加绝对输出路径与按顺序保存的图片；WHY: 文件名不会被解析成选项。
+        args+=(--output "$work/$output" "${inputs[@]}")
+        # WHAT: 完成拼接选项；HOW: 结束分支；WHY: 后续执行流程统一处理错误。
+        ;;
+    # WHAT: 准备 A4 PDF；HOW: 读取纸张方向、DPI 和边距；WHY: 每张图按原比例生成一页。
+    pdf)
+        # WHAT: 获取页面方向；HOW: 从请求取 orientation；WHY: 控制 A4 宽高排列。
+        orientation=$(field orientation) || fail '请选择纸张方向。'
+        # WHAT: 验证方向；HOW: 只接受 portrait 或 landscape；WHY: 保持与原 PDF 脚本选项一致。
+        [[ "$orientation" =~ ^(portrait|landscape)$ ]] || fail '纸张方向无效。'
+        # WHAT: 核对 DPI；HOW: 要求 72 至 300 的整数；WHY: 网页模式需要限制可生成的画布尺寸。
+        dpi=$(number dpi 72 300) || fail 'DPI 应为 72 至 300 的整数。'
+        # WHAT: 核对页边距；HOW: 接受零至 1200 像素；WHY: 给纸张内容保留最小可见区域。
+        margin=$(number margin 0 1200) || fail '页边距应为 0 至 1200 像素。'
+        # WHAT: 配置结果；HOW: 选择固定 PDF 文件名和 MIME 类型；WHY: 浏览器可直接下载打印。
+        output=images-a4.pdf mime=application/pdf tool=images-to-a4-pdf.sh
+        # WHAT: 构造 PDF 参数；HOW: 传入纸张选项和全部图片；WHY: 数字文件名的自然顺序与网页列表一致。
+        args=(--output "$work/$output" --orientation "$orientation" --dpi "$dpi" --margin "$margin" --order input "${inputs[@]}")
+        # WHAT: 结束 PDF 分支；HOW: 完成参数列表；WHY: 后续由同一响应流程返回文件。
+        ;;
+    # WHAT: 准备视频处理；HOW: 检查 QuickTime 选项及已上传的视频；WHY: 网页沿用终端工具的转换能力。
+    video)
+        # WHAT: 读取兼容选项；HOW: 提取 quicktime 字段；WHY: 用户可选择保留原编码。
+        quicktime=$(field quicktime) || fail '请选择视频输出方式。'
+        # WHAT: 校验开关；HOW: 只允许 on 或 off；WHY: 不把任意字符串传给视频脚本。
+        [[ "$quicktime" == on || "$quicktime" == off ]] || fail '无效的视频输出方式。'
+        # WHAT: 准备输入位置；HOW: 使用上传 MP4 的固定路径；WHY: 下载和本地上传共用后续校验。
+        source="$work/1.mp4"
+        # WHAT: 必要时下载；HOW: 无本地文件时调用受限 HTTPS 函数；WHY: 用户输入的地址不直接交给 FFmpeg。
+        ((count != 0)) || download_mp4 "$source"
+        # WHAT: 检查 MP4 容器；HOW: 仅允许 mov 解复用器和本地文件协议；WHY: 拒绝伪装成 MP4 的其他输入。
+        ffprobe -v error -protocol_whitelist file -format_whitelist mov -select_streams v:0 -show_entries stream=codec_name -of csv=p=0 "$source" >"$work/video-info" 2>&1 || fail '无法读取 MP4。'
+        # WHAT: 验证视频轨；HOW: 确认探测输出非空；WHY: 只有音轨的容器无法在视频结果中预览。
+        [[ -s "$work/video-info" ]] || fail '文件中没有视频轨。'
+        # WHAT: 选择结果；HOW: 设置已知视频脚本、文件名和内容类型；WHY: 输出路径由当前任务控制。
+        output=video.mp4 mime=video/mp4 tool=download-video.sh
+        # WHAT: 传递独立路径；HOW: 为 --url 指定已验证的本地文件；WHY: 视频脚本无需再联网或读取浏览器登录信息。
+        args=(--url "$source" --quicktime "$quicktime" --output "$work/$output")
+        # WHAT: 完成视频分支；HOW: 结束 case 分支；WHY: 统一开始实际处理。
+        ;;
+        # WHAT: 完成选项处理；HOW: 关闭 case；WHY: 所有输出路径均已确定。
+esac
+# WHAT: 运行处理；HOW: 通过 Bash 执行 Skill 脚本并保存标准输出和错误；WHY: 网页可显示原始错误且二进制响应不混入日志。
+/bin/bash "$scripts/$tool" "${args[@]}" >"$work/report" 2>&1 || fail "$(tail -n 20 "$work/report")"
+# WHAT: 验证生成结果；HOW: 检查文件存在且非空；WHY: 空产物不能当成有效下载。
+[[ -s "$work/$output" ]] || fail '脚本没有生成有效输出。'
+# WHAT: 获取下载大小；HOW: 从系统 stat 读取字节数；WHY: 浏览器可以检测下载是否完整。
+length=$(/usr/bin/stat -f %z "$work/$output") || fail '无法读取输出大小。'
+# WHAT: 发送下载头；HOW: 标明格式、大小和固定文件名；WHY: 网页可生成文件下载和预览链接。
+printf 'Content-Type: %s\r\nContent-Disposition: attachment; filename="%s"\r\nContent-Length: %s\r\n\r\n' "$mime" "$output" "$length"
+# WHAT: 输出结果内容；HOW: 用 cat 逐字节发送文件；WHY: 避免把二进制文件保存在 Bash 变量中。
+cat "$work/$output"

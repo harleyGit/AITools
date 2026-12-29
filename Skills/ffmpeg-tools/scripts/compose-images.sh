@@ -1,722 +1,425 @@
 #!/usr/bin/env bash
-# =============================================================================
-# 图片拼接脚本 - compose-images.sh
-# =============================================================================
-# 功能：将多张图片拼接成一张图片
-#
-# 支持的输入方式：
-# - 目录：自动发现目录中的所有图片
-# - 单个文件：直接指定图片文件路径
-# - 逗号分隔的文件列表：如 "1.png,2.png,3.png,4.png"
-# - 相对路径：基于当前工作目录
-#
-# 支持的拼接模式：
-# - grid：网格布局（默认，可指定列数）
-# - h：水平拼接（所有图片排成一行）
-# - v：垂直拼接（所有图片排成一列）
-#
-# 支持的图片格式：
-# - JPG/JPEG、PNG、BMP、WebP、TIFF
-#
-# 依赖工具：
-# - ffmpeg：用于图片处理和拼接
-# - ffprobe：用于读取图片尺寸信息
-#
-# 给初学者的阅读提示：
-# - 这个脚本的核心是“先把每张图片变成同样大小的单元格，再用 ffmpeg 滤镜拼起来”。
-# - hstack 用于横向拼接，vstack 用于纵向拼接，xstack 用于网格拼接。
-# - Bash 数组用于安全保存包含空格的文件路径，例如 INPUTS=("a b.jpg" "c.png")。
-# - 主要流程是：解析参数 -> 收集图片 -> 读取尺寸 -> 生成滤镜图 -> 调用 ffmpeg 输出。
-# =============================================================================
+# WHAT: 选择 Bash 解释器；HOW: 用 env 查找 PATH 中的 Bash；WHY: macOS 系统 Bash 与 Linux 可运行相同的脚本。
 
-# set -euo pipefail：Shell脚本的安全选项
-# -e：任何命令失败时立即退出脚本
-# -u：使用未定义的变量时报错退出
-# -o pipefail：管道中任何命令失败时，整个管道返回失败
+# 先把每张图放进同样大的单元格，再交给 FFmpeg 拼版。网格用整数像素坐标，因此第三行、第三列之后也能定位。
+
+# WHAT: 启用脚本错误检查；HOW: 打开 errexit、nounset 和 pipefail；WHY: 工具失败或变量未赋值时，不发布不完整的拼图。
 set -euo pipefail
 
-# =============================================================================
-# 函数：usage()
-# 功能：显示脚本的使用帮助信息
-# 当用户输入 --help 或参数错误时调用
-# =============================================================================
+# shellcheck source=media-common.sh disable=SC1091
+# WHAT: 加载公共媒体函数；HOW: 从 BASH_SOURCE 的目录加载同级脚本；WHY: 从任意工作目录调用都能访问图片收集、参数检查和无覆盖发布函数。
+source "$(dirname -- "${BASH_SOURCE[0]}")/media-common.sh"
+
+# WHAT: 提供拼接命令的帮助；HOW: 将选项文本封装在 usage 函数中；WHY: 调用者查询参数时无需先准备图片或 FFmpeg。
 usage() {
-  cat <<'EOF'
-Usage:
-  compose-images.sh [options] <image_or_dir> [image_or_dir ...]
+    # L1 WHAT: 打开帮助文本块；HOW: 用单引号保护 HERE 文档的定界符；WHY: 文本应按原样打印。
+    # L2 WHAT: 说明入口及路径参数；HOW: 给出最短调用形式及可追加的输入；WHY: 用户可混传文件、目录和列表。
+    # L4 WHAT: 说明三种拼接方向；HOW: 列出网格、横排和竖排模式；WHY: 默认网格适合多张图片。
+    # L5 WHAT: 说明网格列数；HOW: 列出 --cols 及默认值；WHY: 网格布局需要知道每行最多放几张图。
+    # L6 WHAT: 说明指定单元格的写法；HOW: 给出宽乘高的参数格式；WHY: 省略时会自动使用最大宽高。
+    # L7 WHAT: 说明缩放模式；HOW: 列出不缩放和等比缩小两个值；WHY: 当原图大于单元格时用户可主动选择缩小。
+    # L8 WHAT: 说明三种压缩级别策略；HOW: 提供默认压缩、最高质量和大小匹配选择；WHY: 内容质量与目标大小可由用户取舍。
+    # L9 WHAT: 提示 JPEG 质量的范围；HOW: 写明一到三十一与方向；WHY: 数值越小画质越高。
+    # L10 WHAT: 说明背景选项；HOW: 写明填充使用的默认黑色；WHY: 补边和网格空位用相同背景。
+    # L11 WHAT: 说明输出路径；HOW: 提示默认目录和带时间戳的名称；WHY: 用户可以自行指定完整文件名。
+    # L12 WHAT: 说明查看帮助的选项；HOW: 给出长短两个写法；WHY: 命令行使用习惯保持兼容。
+    # L13 WHAT: 关闭帮助文本块；HOW: 在行首放置匹配定界符；WHY: 后续 Shell 代码不属于帮助输出。
+    cat <<'HELP'
+Usage: compose-images.sh [options] <image_or_dir> [image_or_dir ...]
 
-Options:
-  --mode <grid|h|v>     拼接模式（默认：grid）
-                        grid：网格布局（可指定列数）
-                        h：水平拼接（所有图片排成一行）
-                        v：垂直拼接（所有图片排成一列）
-  --cols <N>            网格模式下的列数（默认：2）
-  --cell <WxH>          单元格尺寸（默认：自动检测输入图片的最大宽高）
-                        格式：宽x高，如 1280x720
-  --resize <none|contain>
-                        none：不缩放，只填充（默认）
-                        contain：按比例缩放以适应单元格
-  --compress <on|off|match>
-                        on：压缩文件大小（默认）
-                        off：不压缩（最高质量）
-                        match：尝试匹配输入文件的总大小
-  --jpg-quality <1-31>  JPEG质量（值越小质量越好，默认：3）
-  --bg <color>          填充背景颜色（默认：black）
-  --output <path>       输出图片路径（默认：~/Desktop/hl_xxYxxMxxDxxs.png）
-  -h, --help            显示帮助信息
-
-Examples:
-  # 将目录中的图片拼接成2列的网格
-  compose-images.sh --mode grid --cols 2 --output ~/Desktop/result.png ~/Desktop/input-images
-
-  # 将三张图片水平拼接，每张图片尺寸为1024x1024
-  compose-images.sh --mode h --cell 1024x1024 a.jpg b.jpg c.jpg
-
-  # 使用逗号分隔的文件列表
-  compose-images.sh --mode grid --cols 2 1.png,2.png,3.png,4.png
-EOF
+  --mode <grid|h|v>           网格、横排或竖排，默认 grid
+  --cols <N>                  每行的网格列数，默认 2
+  --cell <WxH>                单元格宽和高，默认用输入的最大宽高
+  --resize <none|contain>     不缩放或等比缩小到单元格，默认 none
+  --compress <on|off|match>   默认压缩、最高质量或尽量匹配输入大小，默认 on
+  --jpg-quality <1-31>        JPEG 质量，数值越小画质越高，默认 3
+  --bg <color>                填充背景色，默认 black
+  --output <path>             输出路径，默认桌面上的带时间戳的 PNG
+  -h, --help                  显示帮助
+HELP
+    # WHAT: 完成帮助定义；HOW: 闭合函数；WHY: 参数解析时可直接调用帮助函数。
 }
 
-# =============================================================================
-# 函数：require_cmd()
-# 功能：检查系统中是否安装了指定的命令
-# 参数：$1 = 命令名称（如 ffmpeg, ffprobe）
-# 如果命令不存在，显示错误信息并退出脚本
-# =============================================================================
-require_cmd() {
-  command -v "$1" >/dev/null 2>&1 || {
-    echo "[ERROR] Missing required command: $1" >&2
-    exit 1
-  }
-}
-
-# =============================================================================
-# 函数：is_image_file()
-# 功能：检查文件是否是支持的图片格式
-# 参数：$1 = 文件路径
-# 返回值：是图片返回0（真），不是返回1（假）
-#
-# 支持的格式：jpg, jpeg, png, bmp, webp, tif, tiff（不区分大小写）
-# 使用正则表达式匹配文件扩展名
-# =============================================================================
-is_image_file() {
-  local f="$1"
-  # =~ 是 Bash 的正则匹配运算符
-  # \.(jpg|jpeg|png|bmp|webp|tif|tiff)$ 匹配以这些扩展名结尾的文件名
-  [[ "$f" =~ \.(jpg|jpeg|png|bmp|webp|tif|tiff)$ ]] || [[ "$f" =~ \.(JPG|JPEG|PNG|BMP|WEBP|TIF|TIFF)$ ]]
-}
-
-# =============================================================================
-# 函数：trim()
-# 功能：去除字符串开头和结尾的空白字符（空格、制表符等）
-# 参数：$1 = 输入字符串
-# 返回值：去除空白后的字符串
-#
-# 原理：
-# ${s#"${s%%[![:space:]]*}"} 去除开头的空白
-# ${s%"${s##*[![:space:]]}"} 去除结尾的空白
-# =============================================================================
-trim() {
-  local s="$1"
-  # 去除开头的空白字符
-  s="${s#"${s%%[![:space:]]*}"}"
-  # 去除结尾的空白字符
-  s="${s%"${s##*[![:space:]]}"}"
-  printf '%s' "$s"
-}
-
-# =============================================================================
-# 函数：expand_arg_tokens()
-# 功能：将一个参数展开为一个或多个路径
-# 参数：$1 = 原始参数（可能是逗号分隔的列表）
-# 输出：每行一个路径
-#
-# 支持：
-# - 英文逗号 "," 分隔
-# - 中文逗号 "，" 分隔（自动转换为英文逗号）
-# - 去除每个路径的前后空白
-#
-# 示例：
-# expand_arg_tokens "1.png,2.png,3.png" 输出：
-# 1.png
-# 2.png
-# 3.png
-# =============================================================================
-expand_arg_tokens() {
-  local raw="$1"
-  # 将中文逗号替换为英文逗号
-  local normalized="${raw//，/,}"
-  local t
-
-  # 如果包含逗号，按逗号分割
-  if [[ "$normalized" == *","* ]]; then
-    # IFS=',' 设置分隔符为逗号
-    # read -r -a _parts 将分割后的结果存入数组 _parts
-    IFS=',' read -r -a _parts <<< "$normalized"
-    for t in "${_parts[@]}"; do
-      # 去除空白
-      t="$(trim "$t")"
-      # 如果非空，输出
-      [[ -n "$t" ]] && printf '%s\n' "$t"
-    done
-  else
-    # 单个路径，直接输出
-    t="$(trim "$normalized")"
-    [[ -n "$t" ]] && printf '%s\n' "$t"
-  fi
-}
-
-# =============================================================================
-# 函数：probe_size()
-# 功能：使用 ffprobe 读取图片的宽度和高度
-# 参数：$1 = 图片文件路径
-# 输出："宽度 高度"（如 "1920 1080"）
-# 返回值：成功返回0，失败返回1
-#
-# ffprobe 参数说明：
-# -v error：只显示错误信息
-# -select_streams v:0：选择第一个视频流（图片被视为单帧视频）
-# -show_entries stream=width,height：只显示宽度和高度字段
-# -of csv=p=0:s=x：输出为CSV格式，分隔符为x，不显示前缀
-# =============================================================================
-probe_size() {
-  local f="$1"
-  local wh
-  # 读取图片尺寸，格式如 "1920x1080"
-  wh="$(ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of csv=p=0:s=x "$f" 2>/dev/null || true)"
-  # 检查是否成功获取到尺寸
-  if [[ -z "$wh" ]] || [[ "$wh" != *x* ]]; then
-    return 1
-  fi
-  # 将 "1920x1080" 转换为 "1920 1080" 输出
-  printf '%s %s\n' "${wh%x*}" "${wh#*x}"
-}
-
-# =============================================================================
-# 函数：file_size_bytes()
-# 功能：获取文件的大小（字节数）
-# 参数：$1 = 文件路径
-# 返回值：文件大小（字节）
-#
-# 兼容 macOS 和 Linux：
-# - macOS 使用 stat -f %z
-# - Linux 使用 stat -c %s
-# =============================================================================
-file_size_bytes() {
-  local f="$1"
-  # 尝试 macOS 的 stat 命令
-  if stat -f %z "$f" >/dev/null 2>&1; then
-    stat -f %z "$f"
-  else
-    # 使用 Linux 的 stat 命令
-    stat -c %s "$f"
-  fi
-}
-
-# =============================================================================
-# 函数：abs_diff()
-# 功能：计算两个整数的绝对差值
-# 参数：$1 = 第一个数，$2 = 第二个数
-# 返回值：|a - b|
-#
-# 用于比较文件大小差异
-# =============================================================================
-abs_diff() {
-  local a="$1"
-  local b="$2"
-  if (( a >= b )); then
-    echo $((a - b))
-  else
-    echo $((b - a))
-  fi
-}
-
-# =============================================================================
-# 变量初始化：设置默认值
-# =============================================================================
-
-# MODE：拼接模式，grid=网格，h=水平，v=垂直
-MODE="grid"
-# COLS：网格模式下的列数
-COLS=2
-# CELL：单元格尺寸（宽x高），为空则自动检测
-CELL=""
-# RESIZE_MODE：缩放模式，none=不缩放，contain=按比例缩放
-RESIZE_MODE="none"
-# COMPRESS_MODE：压缩模式，on=压缩，off=不压缩，match=匹配输入大小
-COMPRESS_MODE="on"
-# JPG_QUALITY：JPEG质量（1-31，值越小质量越好）
-JPG_QUALITY=3
-# BG：填充背景颜色
-BG="black"
-# OUTPUT：输出文件路径，默认保存到桌面
-OUTPUT="${HOME}/Desktop/hl_$(date +%yY%mM%dD%Ss).png"
-
-# ARGS：存储位置参数（图片路径或目录）
+# WHAT: 初始化拼接默认配置；HOW: 写入布局、默认列数、尺寸、缩放、压缩、质量和背景变量；WHY: 没有显式选项的用法还保持常用行为。
+MODE=grid COLS=2 CELL='' RESIZE_MODE=none COMPRESS_MODE=on JPG_QUALITY=3 BACKGROUND=black
+# WHAT: 准备默认输出文件；HOW: 把带日期和秒数的 PNG 名称放到桌面路径下；WHY: 简单拼接可省略 --output。
+OUTPUT="$HOME/Desktop/hl_$(date +%yY%mM%dD%Ss).png"
+# WHAT: 清空要收集的位置参数；HOW: 初始化 Bash 数组；WHY: 带空格和逗号的用户参数保持完整。
 ARGS=()
 
-# =============================================================================
-# 命令行参数解析
-# while 循环遍历所有参数
-# $# 表示参数的数量，-gt 0 表示大于0
-# =============================================================================
-while [[ $# -gt 0 ]]; do
-  case "$1" in
-    # --mode 参数：拼接模式
-    --mode)
-      MODE="${2:-}"
-      shift 2
-      ;;
-    # --cols 参数：网格列数
-    --cols)
-      COLS="${2:-}"
-      shift 2
-      ;;
-    # --cell 参数：单元格尺寸
-    --cell)
-      CELL="${2:-}"
-      shift 2
-      ;;
-    # --resize 参数：缩放模式
-    --resize)
-      RESIZE_MODE="${2:-}"
-      shift 2
-      ;;
-    # --compress 参数：压缩模式
-    --compress)
-      COMPRESS_MODE="${2:-}"
-      shift 2
-      ;;
-    # --jpg-quality 参数：JPEG质量
-    --jpg-quality)
-      JPG_QUALITY="${2:-}"
-      shift 2
-      ;;
-    # --bg 参数：背景颜色
-    --bg)
-      BG="${2:-}"
-      shift 2
-      ;;
-    # --output 参数：输出路径
-    --output)
-      OUTPUT="${2:-}"
-      shift 2
-      ;;
-    # -h 或 --help 参数：显示帮助
-    -h|--help)
-      usage
-      exit 0
-      ;;
-    # -- 参数：后面的都是位置参数
-    --)
-      shift
-      while [[ $# -gt 0 ]]; do
-        ARGS+=("$1")
-        shift
-      done
-      ;;
-    # 以 - 开头的未知选项：报错
-    -*)
-      echo "[ERROR] Unknown option: $1" >&2
-      usage
-      exit 1
-      ;;
-    # 其他参数：作为位置参数（图片路径）
-    *)
-      ARGS+=("$1")
-      shift
-      ;;
-  esac
+# WHAT: 逐项读取命令行；HOW: 在参数个数大于零时循环；WHY: 可以处理任意数量的位置参数和选项。
+while (($# > 0)); do
+    # WHAT: 决定当前参数的用途；HOW: 将首项匹配到允许的选项或位置参数分支；WHY: 参数解析需要拒绝拼错的选项。
+    case "$1" in
+        # WHAT: 识别拼接布局选项；HOW: 匹配完整的 --mode 名称；WHY: 用户可在三种布局间选择。
+        --mode)
+            # WHAT: 指定布局值的接收变量；HOW: 记录固定变量名 MODE；WHY: 循环尾部直接为此变量赋值。
+            OPTION_VAR=MODE
+            # WHAT: 完成布局选项识别；HOW: 结束当前模式；WHY: 下方统一读取选项的值。
+            ;;
+        # WHAT: 识别列数选项；HOW: 匹配完整的 --cols 名称；WHY: 网格的列数由此配置决定。
+        --cols)
+            # WHAT: 指定列数值的接收变量；HOW: 使用固定的 COLS 变量名；WHY: 后续验证正整数后用于算列号。
+            OPTION_VAR=COLS
+            # WHAT: 完成列数选项识别；HOW: 结束当前模式；WHY: 列数与其他带值选项使用相同的消费逻辑。
+            ;;
+        # WHAT: 识别单元格尺寸选项；HOW: 匹配完整的 --cell 名称；WHY: 手工网格可以指定每格的宽和高。
+        --cell)
+            # WHAT: 选出保存原始尺寸的变量；HOW: 把 OPTION_VAR 设为 CELL；WHY: 此值要验证格式后再拆成宽高。
+            OPTION_VAR=CELL
+            # WHAT: 完成尺寸选项识别；HOW: 结束当前分支；WHY: 剩余处理由循环底部统一完成。
+            ;;
+        # WHAT: 识别缩放选项；HOW: 匹配 --resize；WHY: 用户能够选择是否等比缩小大图片。
+        --resize)
+            # WHAT: 选出缩放设置变量；HOW: 使用固定名称 RESIZE_MODE；WHY: 由此确定每张图的缩放滤镜。
+            OPTION_VAR=RESIZE_MODE
+            # WHAT: 完成缩放选项识别；HOW: 结束当前分支；WHY: 实际枚举值稍后统一校验。
+            ;;
+        # WHAT: 识别压缩选项；HOW: 匹配 --compress；WHY: 同一布局支持几种不同的文件输出策略。
+        --compress)
+            # WHAT: 选出压缩设置变量；HOW: 使用固定名称 COMPRESS_MODE；WHY: 编码阶段会根据它选择处理路线。
+            OPTION_VAR=COMPRESS_MODE
+            # WHAT: 完成压缩选项识别；HOW: 结束当前分支；WHY: 用户值统一从第二参数读取。
+            ;;
+        # WHAT: 识别 JPEG 质量选项；HOW: 匹配 --jpg-quality；WHY: 图像的尺寸不等于 JPEG 品质。
+        --jpg-quality)
+            # WHAT: 选出 JPEG 质量变量；HOW: 指定 JPG_QUALITY 接收原始文本；WHY: 之后需要验证编码器接受的整数范围。
+            OPTION_VAR=JPG_QUALITY
+            # WHAT: 完成 JPEG 质量选项识别；HOW: 结束当前分支；WHY: 质量只在对应的 JPEG 编码路径使用。
+            ;;
+        # WHAT: 识别背景颜色选项；HOW: 匹配 --bg；WHY: 边缘填充与网格空位都需要颜色值。
+        --bg)
+            # WHAT: 选出背景色变量；HOW: 使用 BACKGROUND 保存原始参数；WHY: 拼入滤镜之前需要做颜色检查。
+            OPTION_VAR=BACKGROUND
+            # WHAT: 完成背景选项识别；HOW: 结束当前分支；WHY: 背景色值和其他参数不会混用。
+            ;;
+        # WHAT: 识别输出路径选项；HOW: 匹配 --output；WHY: 用户可覆盖自动生成的默认路径设置。
+        --output)
+            # WHAT: 选出输出路径变量；HOW: 使用固定名称 OUTPUT；WHY: 稍后会据此确定文件类型与发布路径。
+            OPTION_VAR=OUTPUT
+            # WHAT: 完成输出选项识别；HOW: 结束当前分支；WHY: 选项路径会在循环尾部原样保存。
+            ;;
+        # WHAT: 识别帮助请求；HOW: 兼容 -h 和 --help；WHY: 查询用法时无需媒体输入。
+        -h | --help)
+            # WHAT: 打印拼接帮助；HOW: 调用 usage；WHY: 告诉调用者如何传文件和选项。
+            usage
+            # WHAT: 正常结束帮助查询；HOW: 以零退出脚本；WHY: 此次没有生成拼图的意图。
+            exit 0
+            # WHAT: 完成帮助分支；HOW: 终止当前模式；WHY: case 中每一项都有明确边界。
+            ;;
+        # WHAT: 识别选项终止符；HOW: 匹配单独一个双短横线；WHY: 后面可输入以连字符开头的图片路径。
+        --)
+            # WHAT: 移除分隔符参数；HOW: 只移动一次；WHY: 分隔符自身不会被当成路径。
+            shift
+            # WHAT: 保存后续所有原始输入；HOW: 以独立数组元素追加各个参数；WHY: 不再对后续位置参数执行选项判断。
+            ARGS+=("$@")
+            # WHAT: 完成选项消费；HOW: 跳出 while 循环；WHY: 剩余参数已全部进入路径数组。
+            break
+            # WHAT: 关闭终止符分支；HOW: 结束当前模式；WHY: 未遇到终止符时还可以处理其他参数。
+            ;;
+        # WHAT: 找出未知选项；HOW: 匹配剩余以短横线开头的输入；WHY: 无效选项不可静默退回默认设置。
+        -*)
+            # WHAT: 拒绝未知选项；HOW: 报告用户实际传入的参数；WHY: 有助于纠正拼写或用法。
+            media_error "Unknown option: $1"
+            # WHAT: 完成未知选项分支；HOW: 关闭该模式；WHY: 最后一个分支只接收普通路径参数。
+            ;;
+        # WHAT: 读取普通位置参数；HOW: 用兜底分支接收文件、目录或逗号列表；WHY: 先保留用户提供的位置顺序。
+        *)
+            # WHAT: 保存完整的位置参数；HOW: 将首项作为一个数组元素追加；WHY: 路径中的空格不能被拆成参数。
+            ARGS+=("$1")
+            # WHAT: 移除已保存的位置参数；HOW: 将参数指针向后移一项；WHY: 下一轮可直接处理下一个输入。
+            shift
+            # WHAT: 开始下一轮解析；HOW: 用 continue 跳过带值选项逻辑；WHY: 普通位置参数不需要附带值。
+            continue
+            # WHAT: 完成位置参数分支；HOW: 关闭最后一项；WHY: 首参数到此已经正确分类。
+            ;;
+            # WHAT: 完成当前参数的类型判断；HOW: 闭合 case；WHY: 走到这里的分支都是明确指定的带值选项。
+    esac
+    # WHAT: 确认当前选项的值存在；HOW: 用公共函数检查第二项；WHY: 参数末尾的缺值应得到清楚提示。
+    media_require_value "$@"
+    # WHAT: 写入选项值；HOW: 用 printf -v 写到分支指定的固定变量名；WHY: 可共用赋值逻辑，且不执行用户输入文本。
+    printf -v "$OPTION_VAR" '%s' "$2"
+    # WHAT: 移除已使用的选项和值；HOW: 向后移动两项；WHY: 用户的路径和其他选项保持原先顺序。
+    shift 2
+    # WHAT: 完成所有命令行参数解析；HOW: 闭合循环；WHY: 可根据最终配置核对媒体布局。
 done
 
-# =============================================================================
-# 检查依赖工具
-# =============================================================================
-require_cmd ffmpeg
-require_cmd ffprobe
+# WHAT: 拒绝缺少输入路径；HOW: 要求位置参数数组非空；WHY: 避免空列表被交给输入展开和拼接步骤。
+((${#ARGS[@]} > 0)) || media_error 'Provide at least one image path or directory.'
+# WHAT: 校验拼接布局；HOW: 限定模式为 grid、h 或 v；WHY: 这三种布局有各自的 FFmpeg 滤镜。
+[[ "$MODE" =~ ^(grid|h|v)$ ]] || media_error '--mode must be grid, h, or v.'
+# WHAT: 读取网格列数；HOW: 校验十进制格式并保存转换后的整数；WHY: 前导零不会影响取余和除法。
+media_read_number "$COLS" || media_error '--cols must be a positive integer.'
+# WHAT: 保存用于布局计算的列数；HOW: 从公共函数的结果变量取出数值；WHY: 网格坐标不使用原始参数文本。
+COLS="$MEDIA_NUMBER"
+# WHAT: 拒绝没有列的网格；HOW: 确认列数至少为一；WHY: 计算行号时列数同时是除数。
+((COLS > 0)) || media_error '--cols must be a positive integer.'
+# WHAT: 检查指定的缩放模式；HOW: 只接受 none 或 contain；WHY: 任何模式都必须有明确的尺寸处理规则。
+[[ "$RESIZE_MODE" == none || "$RESIZE_MODE" == contain ]] || media_error '--resize must be none or contain.'
+# WHAT: 检查指定的压缩策略；HOW: 限定 on、off、match 三项；WHY: 拼接阶段将据此选择编码参数。
+[[ "$COMPRESS_MODE" =~ ^(on|off|match)$ ]] || media_error '--compress must be on, off, or match.'
+# WHAT: 读取 JPEG 的质量值；HOW: 对用户文本做十进制整数检查；WHY: 编码器参数不能是空值或其他表达式。
+media_read_number "$JPG_QUALITY" || media_error '--jpg-quality must be an integer in [1, 31].'
+# WHAT: 保存已校验的 JPEG 质量数字；HOW: 读取公共数字转换结果；WHY: 各编码分支都可以安全地传给 FFmpeg。
+JPG_QUALITY="$MEDIA_NUMBER"
+# WHAT: 限制 JPEG 质量范围；HOW: 使用整数比较核对一至三十一；WHY: 该范围与脚本原有质量参数兼容。
+((JPG_QUALITY >= 1 && JPG_QUALITY <= 31)) || media_error '--jpg-quality must be an integer in [1, 31].'
+# WHAT: 规范化背景色；HOW: 通过公共色彩函数验证格式；WHY: 用户颜色会被拼入 pad 和 xstack 滤镜。
+media_read_color "$BACKGROUND"
+# WHAT: 确认 FFmpeg 可用；HOW: 在 PATH 中查找执行文件；WHY: 拼接与编码依赖 FFmpeg。
+media_require ffmpeg
+# WHAT: 确认 FFprobe 可用；HOW: 在 PATH 中查找媒体探测工具；WHY: 自动单元格及尺寸校验需要读取输入宽高。
+media_require ffprobe
+# WHAT: 按输入顺序收集图片；HOW: 展开目录和逗号列表并筛选后缀；WHY: 每张图片的位置对应其被收集的顺序。
+media_collect_images "${ARGS[@]}"
+# WHAT: 确认至少有两张图片；HOW: 读取收集结果的数组长度并检查；WHY: 拼接需要两个或更多的输入。
+COUNT="${#MEDIA_IMAGES[@]}"
+# WHAT: 拒绝图片数量不足；HOW: 当计数小于二时报告实际数量；WHY: 无效路径等原因可能导致候选图片被跳过。
+((COUNT >= 2)) || media_error "Need at least 2 valid images. Found: $COUNT"
 
-# =============================================================================
-# 参数验证：检查是否有输入图片
-# =============================================================================
-if [[ "${#ARGS[@]}" -eq 0 ]]; then
-  echo "[ERROR] Provide at least one image path or directory." >&2
-  usage
-  exit 1
-fi
-
-# 验证 MODE 参数
-if ! [[ "$MODE" =~ ^(grid|h|v)$ ]]; then
-  echo "[ERROR] --mode must be one of: grid, h, v" >&2
-  exit 1
-fi
-
-# 验证 COLS 参数（必须是正整数）
-if ! [[ "$COLS" =~ ^[0-9]+$ ]] || [[ "$COLS" -lt 1 ]]; then
-  echo "[ERROR] --cols must be a positive integer." >&2
-  exit 1
-fi
-
-# 验证 CELL 参数（必须是 宽x高 格式）
-if ! [[ "$CELL" =~ ^[0-9]+x[0-9]+$ ]]; then
-  if [[ -n "$CELL" ]]; then
-    echo "[ERROR] --cell must be in WxH format, e.g. 1280x720." >&2
-    exit 1
-  fi
-fi
-
-# 验证 RESIZE_MODE 参数
-if ! [[ "$RESIZE_MODE" =~ ^(none|contain)$ ]]; then
-  echo "[ERROR] --resize must be one of: none, contain" >&2
-  exit 1
-fi
-
-# 验证 COMPRESS_MODE 参数
-if ! [[ "$COMPRESS_MODE" =~ ^(on|off|match)$ ]]; then
-  echo "[ERROR] --compress must be one of: on, off, match" >&2
-  exit 1
-fi
-
-# 验证 JPG_QUALITY 参数（必须是1-31的整数）
-if ! [[ "$JPG_QUALITY" =~ ^[0-9]+$ ]] || (( JPG_QUALITY < 1 || JPG_QUALITY > 31 )); then
-  echo "[ERROR] --jpg-quality must be an integer in [1, 31]." >&2
-  exit 1
-fi
-
-# =============================================================================
-# 解析输入参数：将目录、文件、逗号分隔列表转换为具体的图片文件路径
-# =============================================================================
-# INPUTS 数组：存储所有要拼接的图片文件路径
-INPUTS=()
-
-for raw in "${ARGS[@]}"; do
-  # expand_arg_tokens 将逗号分隔的列表展开为多行
-  while IFS= read -r p; do
-    if [[ -d "$p" ]]; then
-      # 如果是目录：查找目录中的所有图片文件
-      # find 命令说明：
-      # "$p"：搜索的目录
-      # -maxdepth 1：只搜索当前目录，不递归子目录
-      # -type f：只查找文件
-      # \( -iname '*.jpg' ... \)：匹配图片扩展名（-iname 不区分大小写）
-      # -print0：用空字符分隔文件名（处理包含空格的文件名）
-      # sort -z：用空字符分隔排序
-      while IFS= read -r -d '' f; do
-        INPUTS+=("$f")
-      done < <(find "$p" -maxdepth 1 -type f \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o -iname '*.bmp' -o -iname '*.webp' -o -iname '*.tif' -o -iname '*.tiff' \) -print0 | sort -z)
-    elif [[ -f "$p" ]]; then
-      # 如果是文件：检查是否是图片
-      if is_image_file "$p"; then
-        INPUTS+=("$p")
-      else
-        echo "[WARN] Skip non-image file: $p" >&2
-      fi
-    else
-      # 路径不存在
-      echo "[WARN] Path not found, skip: $p" >&2
+# WHAT: 初始化宽度、高度和总像素测量；HOW: 把累积变量置零；WHY: 每次扫描图片可更新最大宽高和原图像素量。
+MAX_WIDTH=0 MAX_HEIGHT=0 TOTAL_PIXELS=0
+# WHAT: 准备每张图的尺寸列表；HOW: 初始化宽、高两个索引数组；WHY: 固定单元格模式可能需要提示哪张图片超出尺寸。
+WIDTHS=() HEIGHTS=()
+# WHAT: 逐张检查图片尺寸；HOW: 遍历图片数组的数字下标；WHY: 同一索引统一用于尺寸、文件路径与拼接位置。
+for index in "${!MEDIA_IMAGES[@]}"; do
+    # WHAT: 读取当前图片宽和高；HOW: 让 ffprobe 从单图输入返回一个宽乘高的记录；WHY: 用单文件模式防止带百分号的文件名被当成图像序列。
+    size=$(ffprobe -v error -protocol_whitelist file -f image2 -pattern_type none -select_streams v:0 -show_entries stream=width,height -of csv=p=0:s=x "${MEDIA_IMAGES[$index]}") || media_error "Cannot read image dimensions: ${MEDIA_IMAGES[$index]}"
+    # WHAT: 校验 FFprobe 的尺寸；HOW: 要求宽与高均为不带符号的正整数；WHY: 损坏图片的零像素尺寸无法用于滤镜。
+    [[ "$size" =~ ^[1-9][0-9]*x[1-9][0-9]*$ ]] || media_error "Invalid image dimensions: ${MEDIA_IMAGES[$index]}"
+    # WHAT: 从探测值拆出宽和高；HOW: 分别提取分隔符 x 两侧数字；WHY: 可直接用于计算最大尺寸和像素量。
+    width="${size%x*}" height="${size#*x}"
+    # WHAT: 记住当前图的尺寸；HOW: 将宽高写到和图片相同的数组位置；WHY: 若单元格过小，可以指出具体文件。
+    WIDTHS[index]="$width" HEIGHTS[index]="$height"
+    # WHAT: 更新最大图片宽度；HOW: 比较当前图与已有最大值；WHY: 自动单元格要能容纳任意图片宽度。
+    if ((width > MAX_WIDTH)); then
+        # WHAT: 保存较宽的测量值；HOW: 更新 MAX_WIDTH；WHY: 后续图片可能需要同样宽的填充画布。
+        MAX_WIDTH="$width"
+    # WHAT: 完成宽度比较；HOW: 闭合 if；WHY: 高度使用独立的最大值。
     fi
-  done < <(expand_arg_tokens "$raw")
-done
-
-# 至少需要2张图片才能拼接
-if [[ "${#INPUTS[@]}" -lt 2 ]]; then
-  echo "[ERROR] Need at least 2 valid images. Found: ${#INPUTS[@]}" >&2
-  exit 1
-fi
-
-# =============================================================================
-# 检测所有输入图片的尺寸，找出最大的宽度和高度
-# 用于默认的单元格尺寸（如果不指定 --cell）
-# =============================================================================
-# MAX_W, MAX_H：所有图片中的最大宽度和高度
-MAX_W=0
-MAX_H=0
-# INPUT_W, INPUT_H：存储每张图片的宽度和高度
-declare -a INPUT_W
-declare -a INPUT_H
-
-for i in "${!INPUTS[@]}"; do
-  # 读取图片尺寸
-  if ! read -r iw ih < <(probe_size "${INPUTS[$i]}"); then
-    echo "[ERROR] Failed to read image dimensions: ${INPUTS[$i]}" >&2
-    exit 1
-  fi
-  # 存储尺寸
-  INPUT_W[$i]="$iw"
-  INPUT_H[$i]="$ih"
-  # 更新最大尺寸
-  (( iw > MAX_W )) && MAX_W="$iw"
-  (( ih > MAX_H )) && MAX_H="$ih"
-done
-
-# =============================================================================
-# 确定单元格尺寸
-# 如果未指定 --cell，使用所有图片中的最大尺寸
-# =============================================================================
-if [[ -z "$CELL" ]]; then
-  # 未指定单元格尺寸，使用最大输入尺寸
-  CELL_W="$MAX_W"
-  CELL_H="$MAX_H"
-else
-  # 指定了单元格尺寸，解析 "宽x高" 格式
-  CELL_W="${CELL%x*}"   # 提取宽度（x之前的部分）
-  CELL_H="${CELL#*x}"   # 提取高度（x之后的部分）
-fi
-
-# =============================================================================
-# 验证：在不缩放模式下，检查图片是否超过单元格尺寸
-# =============================================================================
-if [[ "$RESIZE_MODE" == "none" ]]; then
-  for i in "${!INPUTS[@]}"; do
-    iw="${INPUT_W[$i]}"
-    ih="${INPUT_H[$i]}"
-    # 如果图片尺寸超过单元格，报错
-    if (( iw > CELL_W || ih > CELL_H )); then
-      echo "[ERROR] Input larger than --cell with --resize none: ${INPUTS[$i]} (${iw}x${ih}) > ${CELL_W}x${CELL_H}" >&2
-      echo "        Use a larger --cell or set --resize contain." >&2
-      exit 1
+    # WHAT: 更新最大图片高度；HOW: 比较当前图与已有最大值；WHY: 自动单元格要能容纳任意图片高度。
+    if ((height > MAX_HEIGHT)); then
+        # WHAT: 保存较高的测量值；HOW: 更新 MAX_HEIGHT；WHY: 横图和竖图可以共同决定不同的边长。
+        MAX_HEIGHT="$height"
+    # WHAT: 完成高度比较；HOW: 闭合 if；WHY: 可以独立累加本图像素数。
     fi
-  done
+    # WHAT: 累计所有输入的像素量；HOW: 将本图宽和高的乘积加入总量；WHY: JPEG 匹配模式使用像素比例估计目标大小。
+    TOTAL_PIXELS=$((TOTAL_PIXELS + width * height))
+    # WHAT: 完成所有图片的尺寸探测；HOW: 闭合 for；WHY: 此时最大尺寸可以用来初始化单元格。
+done
+
+# WHAT: 设置自动单元格宽高；HOW: 使用收集到的最大宽度和高度；WHY: 未指定 --cell 时保留每张图片原始大小。
+CELL_WIDTH="$MAX_WIDTH" CELL_HEIGHT="$MAX_HEIGHT"
+# WHAT: 处理手工指定的单元格尺寸；HOW: 仅当 CELL 有内容时解析宽高；WHY: 默认尺寸允许用户省略该选项。
+if [[ -n "$CELL" ]]; then
+    # WHAT: 检查尺寸的完整格式；HOW: 要求两个数字片段以小写字母 x 分开；WHY: 避免把其他分隔字符传入 FFmpeg。
+    [[ "$CELL" =~ ^[0-9]+x[0-9]+$ ]] || media_error '--cell must be in WxH format, e.g. 1280x720.'
+    # WHAT: 转换单元格宽度；HOW: 只将第一个数字片段交给十进制转换函数；WHY: 防止越界或前导零造成错误计算。
+    media_read_number "${CELL%x*}" || media_error 'Invalid --cell width.'
+    # WHAT: 保存单元格宽度；HOW: 将转换结果复制到 CELL_WIDTH；WHY: 下一次解析会重用公共数字变量。
+    CELL_WIDTH="$MEDIA_NUMBER"
+    # WHAT: 转换单元格高度；HOW: 将 x 后面的数字交给同一转换函数；WHY: 两条边需要遵守相同格式约束。
+    media_read_number "${CELL#*x}" || media_error 'Invalid --cell height.'
+    # WHAT: 保存单元格高度；HOW: 将转换结果复制到 CELL_HEIGHT；WHY: 下面可以同时检查两条边的长度。
+    CELL_HEIGHT="$MEDIA_NUMBER"
+    # WHAT: 要求单元格宽高都为正数；HOW: 拒绝任一条边为零；WHY: 没有面积的单元格无法生成图像。
+    ((CELL_WIDTH > 0 && CELL_HEIGHT > 0)) || media_error '--cell width and height must be positive.'
+# WHAT: 完成单元格计算；HOW: 闭合 if；WHY: 滤镜可用同一组确定的尺寸拼接图片。
 fi
 
-# 创建输出目录（如果不存在）
-# dirname "$OUTPUT" 会取出输出文件所在目录，例如 /tmp/out.png -> /tmp。
-mkdir -p "$(dirname "$OUTPUT")"
-
-# =============================================================================
-# 构建 ffmpeg 输入参数
-# 格式：-i img1 -i img2 -i img3 ...
-# =============================================================================
-# FF_ARGS 数组：存储 ffmpeg 的输入参数
-FF_ARGS=(-y)  # -y：覆盖输出文件
-for f in "${INPUTS[@]}"; do
-  FF_ARGS+=(-i "$f")  # 添加每个输入文件
+# WHAT: 准备拼接滤镜和输入数组；HOW: 初始化来自 FFmpeg 的输入选项、各格滤镜、输出标签和坐标记录；WHY: 可用结构化参数传入每个图片文件和单独的滤镜图。
+INPUT_FLAGS=() FILTER='' STACK_INPUTS='' LAYOUT=''
+# WHAT: 初始化可选的缩放滤镜；HOW: 默认设为空字符串；WHY: none 模式只居中填充，不缩放输入像素。
+SCALE=''
+# WHAT: 查找等比缩小模式；HOW: 在 contain 时生成比例表达式；WHY: 小的图片留在原始尺寸，过大的图片才缩小。
+if [[ "$RESIZE_MODE" == contain ]]; then
+    # WHAT: 构造等比且不放大的缩放规则；HOW: 取一及宽高限制比例中的最小值，并保证像素尺寸至少为一；WHY: 细长图片缩小后仍有可见像素且完整留在格内。
+    SCALE="scale=w='max(1,iw*min(1,min(${CELL_WIDTH}/iw,${CELL_HEIGHT}/ih)))':h='max(1,ih*min(1,min(${CELL_WIDTH}/iw,${CELL_HEIGHT}/ih)))',"
+# WHAT: 完成缩放滤镜构造；HOW: 闭合 if；WHY: 后续各输入共用同一个缩放前缀。
+fi
+# WHAT: 为每张图建立单元格和位置；HOW: 用数组索引创建 FFmpeg 输入、滤镜标签和整数坐标；WHY: 输入顺序必须与画布上的位置相对应。
+for index in "${!MEDIA_IMAGES[@]}"; do
+    # WHAT: 在不缩放模式检查图片能否装入单元格；HOW: 仅在 none 时对其宽高和格子宽高做比较；WHY: 宽或高超出都会使无裁切填充无法完成。
+    if [[ "$RESIZE_MODE" == none ]] && ((WIDTHS[index] > CELL_WIDTH || HEIGHTS[index] > CELL_HEIGHT)); then
+        # WHAT: 报告超出的具体图片；HOW: 带路径和输入输出尺寸提示放大单元格或使用 contain；WHY: 用户可以按明确信息选择处理方式。
+        media_error "Input larger than --cell with --resize none: ${MEDIA_IMAGES[$index]} (${WIDTHS[$index]}x${HEIGHTS[$index]}) > ${CELL_WIDTH}x${CELL_HEIGHT}. Use a larger --cell or set --resize contain."
+    # WHAT: 完成本图的尺寸预检查；HOW: 闭合 if；WHY: 允许的图片可安全加入滤镜图。
+    fi
+    # WHAT: 向 FFmpeg 添加一张单图输入；HOW: 使用图片解复用器、关闭序列解析并限定本地协议；WHY: 带空格、百分号和逗号的图片以单独文件读取。
+    INPUT_FLAGS+=(-protocol_whitelist file -f image2 -pattern_type none -i "${MEDIA_IMAGES[$index]}")
+    # WHAT: 将当前图片转换成同规格的单元格；HOW: 可选缩放后统一为 RGBA，按宽高差将图放在中央并填补背景；WHY: 各格需要格式及尺寸一致，且奇数尺寸也要保持精确。
+    FILTER+="[${index}:v:0]${SCALE}format=rgba,pad=${CELL_WIDTH}:${CELL_HEIGHT}:(ow-iw)/2:(oh-ih)/2:color=${MEDIA_COLOR},setsar=1[v${index}];"
+    # WHAT: 收集当前单元格的输出标签；HOW: 追加方括号里的编号标签；WHY: 后续的拼接滤镜依次接收这些输出流。
+    STACK_INPUTS+="[v${index}]"
+    # WHAT: 计算当前格子的行列编号；HOW: 用索引对列数取余得列号，用整除得行号；WHY: 一行装满后列号回到零且行号加一。
+    col=$((index % COLS)) row=$((index / COLS))
+    # WHAT: 根据行列编号算出横纵像素坐标；HOW: 各自乘以单元格宽高；WHY: xstack 需要整数坐标且不支持用 2*w0 写乘法。
+    x=$((col * CELL_WIDTH)) y=$((row * CELL_HEIGHT))
+    # WHAT: 追加一个网格位置；HOW: 以竖线分隔位置并用下划线分隔同一格的横纵坐标；WHY: xstack 能逐项读出三行三列或更大的布局。
+    LAYOUT+="${LAYOUT:+|}${x}_${y}"
+    # WHAT: 完成所有拼接输入；HOW: 闭合 for；WHY: 下一步只需要挑选最终的排列方式。
 done
-
-# =============================================================================
-# 构建 ffmpeg 滤镜图（Filter Graph）
-# 滤镜图用于处理和组合多个输入图像
-# =============================================================================
-# FILTER 字符串：存储完整的滤镜图
-# ffmpeg 的 filter_complex 可以把多个输入流串联处理。
-# 本脚本会先生成 [v0]、[v1] 这样的中间结果，再把它们交给 hstack/vstack/xstack。
-FILTER=""
-
-for i in "${!INPUTS[@]}"; do
-  if [[ "$RESIZE_MODE" == "contain" ]]; then
-    # contain 模式：按比例缩放以适应单元格，然后填充
-    # 滤镜说明：
-    # scale=w=iw*min(1,min(W/iw,H/ih)):h=ih*min(1,min(W/iw,H/ih))
-    #   - 计算缩放比例，保持宽高比，确保不超过单元格尺寸
-    #   - min(1,...) 确保不会放大（只缩小）
-    # pad=W:H:(W-iw)/2:(H-ih)/2:color=bg
-    #   - 将缩放后的图片放在单元格中心
-    #   - 用指定颜色填充空白区域
-    # setsar=1
-    #   - 设置像素宽高比为1:1（正方形像素）
-    FILTER+="[${i}:v]scale=w=iw*min(1\\,min(${CELL_W}/iw\\,${CELL_H}/ih)):h=ih*min(1\\,min(${CELL_W}/iw\\,${CELL_H}/ih)),pad=${CELL_W}:${CELL_H}:(${CELL_W}-iw)/2:(${CELL_H}-ih)/2:color=${BG},setsar=1[v${i}];"
-  else
-    # none 模式：不缩放，只填充（图片居中，空白用背景色填充）
-    FILTER+="[${i}:v]pad=${CELL_W}:${CELL_H}:(${CELL_W}-iw)/2:(${CELL_H}-ih)/2:color=${BG},setsar=1[v${i}];"
-  fi
-done
-
-# N：输入图片数量
-N="${#INPUTS[@]}"
-
-# STACK_IN：构建堆叠滤镜的输入引用，如 [v0][v1][v2][v3]
-# ffmpeg 滤镜里的 [v0] 不是 Bash 变量，而是 ffmpeg 内部给视频流起的标签。
-STACK_IN=""
-for i in "${!INPUTS[@]}"; do
-  STACK_IN+="[v${i}]"
-done
-
-# =============================================================================
-# 根据拼接模式，添加组合滤镜
-# =============================================================================
+# WHAT: 选择最后的拼接滤镜；HOW: 按用户指定的模式配置网格、横排或竖排；WHY: 所有单元格用同一份预处理结果。
 case "$MODE" in
-  h)
-    # 水平拼接：hstack 滤镜将多个输入水平排列
-    FILTER+="${STACK_IN}hstack=inputs=${N}[out]"
-    ;;
-  v)
-    # 垂直拼接：vstack 滤镜将多个输入垂直排列
-    FILTER+="${STACK_IN}vstack=inputs=${N}[out]"
-    ;;
-  grid)
-    # 网格拼接：xstack 滤镜将多个输入按指定布局排列
-    # 需要计算每个图片在网格中的位置
-    LAYOUT=""
-    for i in "${!INPUTS[@]}"; do
-      # 计算当前图片所在的列和行
-      col=$(( i % COLS ))  # 列号 = 索引 % 列数
-      row=$(( i / COLS ))  # 行号 = 索引 / 列数（整除）
-
-      # 计算 x 坐标（水平位置）
-      if [[ "$col" -eq 0 ]]; then
-        x="0"           # 第一列：x=0
-      elif [[ "$col" -eq 1 ]]; then
-        x="w0"          # 第二列：x=第一个单元格的宽度
-      else
-        x="${col}*w0"   # 其他列：x=列号*单元格宽度
-      fi
-
-      # 计算 y 坐标（垂直位置）
-      if [[ "$row" -eq 0 ]]; then
-        y="0"           # 第一行：y=0
-      elif [[ "$row" -eq 1 ]]; then
-        y="h0"          # 第二行：y=第一个单元格的高度
-      else
-        y="${row}*h0"   # 其他行：y=行号*单元格高度
-      fi
-
-      # 构建位置字符串，格式：x_y
-      pos="${x}_${y}"
-      if [[ -z "$LAYOUT" ]]; then
-        LAYOUT="$pos"
-      else
-        LAYOUT="${LAYOUT}|${pos}"  # 用 | 分隔多个位置
-      fi
-    done
-    # xstack 滤镜：按布局排列所有输入
-    FILTER+="${STACK_IN}xstack=inputs=${N}:layout=${LAYOUT}[out]"
-    ;;
+    # WHAT: 选择横向排列；HOW: 匹配 h 模式；WHY: 需要生成只有一行的拼图。
+    h)
+        # WHAT: 添加横向堆叠滤镜；HOW: 用 hstack 拼接全部同高单元格；WHY: 拼图宽度随输入数增加。
+        FILTER+="${STACK_INPUTS}hstack=inputs=${COUNT}[out]"
+        # WHAT: 完成横排布局；HOW: 结束当前分支；WHY: 不同时添加其他拼接滤镜。
+        ;;
+    # WHAT: 选择纵向排列；HOW: 匹配 v 模式；WHY: 需要生成只有一列的拼图。
+    v)
+        # WHAT: 添加纵向堆叠滤镜；HOW: 用 vstack 拼接全部同宽单元格；WHY: 拼图高度随输入数增加。
+        FILTER+="${STACK_INPUTS}vstack=inputs=${COUNT}[out]"
+        # WHAT: 完成竖排布局；HOW: 结束当前分支；WHY: 输出标签统一留给编码阶段读取。
+        ;;
+    # WHAT: 选择网格排列；HOW: 匹配 grid 模式；WHY: 该模式允许最后一行有空位。
+    grid)
+        # WHAT: 指定网格格子与空白背景；HOW: 用 xstack 的 layout 指明各格坐标，用 fill 设置缺格区域；WHY: 最后一行没排满时空白颜色与单元格背景一致。
+        FILTER+="${STACK_INPUTS}xstack=inputs=${COUNT}:layout=${LAYOUT}:fill=${MEDIA_COLOR}[out]"
+        # WHAT: 完成网格布局；HOW: 结束当前模式；WHY: 只生成一个直接交给编码器的输出。
+        ;;
+        # WHAT: 完成输出滤镜图；HOW: 闭合 case；WHY: 后续模式仅控制压缩和打包方式。
 esac
 
-# =============================================================================
-# 确定输出格式并执行拼接
-# =============================================================================
-# 获取输出文件的扩展名（小写）
-# 不同格式对应不同编码参数：PNG 可无损压缩，JPG 文件更小但有损。
-OUTPUT_EXT="${OUTPUT##*.}"
-OUTPUT_EXT="$(printf '%s' "$OUTPUT_EXT" | tr '[:upper:]' '[:lower:]')"
+# WHAT: 读取用户选择的输出文件名；HOW: 从目标路径取出最后一段；WHY: 只根据文件名后缀选择编码器。
+OUTPUT_NAME="${OUTPUT##*/}"
+# WHAT: 确认目标含有扩展名；HOW: 检查文件名是否有点号；WHY: FFmpeg 需要扩展名判断默认输出格式。
+[[ "$OUTPUT_NAME" == *.* ]] || media_error 'Output path must have a supported file extension.'
+# WHAT: 规范化文件后缀；HOW: 提取最后的扩展名并以 C locale 转成小写；WHY: 大写 JPEG 与 PNG 也应走相同编码分支。
+EXT=$(printf '%s' "${OUTPUT_NAME##*.}" | LC_ALL=C tr '[:upper:]' '[:lower:]')
+# WHAT: 验证暂存文件的扩展名；HOW: 只允许常用的字母数字后缀；WHY: 私有输出名应由脚本完整控制。
+[[ "$EXT" =~ ^[a-z0-9]+$ ]] || media_error 'Invalid output file extension.'
+# WHAT: 定位拼接图片的目标；HOW: 把输出路径转换成绝对路径；WHY: 可在同一目标目录安全发布。
+media_absolute_path "$OUTPUT"
+# WHAT: 保存规范化后的目标路径；HOW: 把共享转换结果写回 OUTPUT；WHY: 之后其他路径计算不影响最终输出位置。
+OUTPUT="$MEDIA_PATH"
+# WHAT: 建立本次拼接的私有目录；HOW: 检查输出不存在并在同一父目录内创建临时工作区；WHY: 可同时处理压缩候选并避免覆盖别人的文件。
+media_prepare_output "$OUTPUT"
+# WHAT: 为完整拼图选择暂存文件名；HOW: 给工作区中的固定名字附加用户所选扩展名；WHY: 最终格式由真实编码决定，文件不会提前出现。
+RESULT="$MEDIA_WORK_DIR/result.$EXT"
 
-# =============================================================================
-# 计算输入文件的总大小（字节）
-# 用于 --compress match 模式
-# =============================================================================
-TARGET_BYTES=0
-for f in "${INPUTS[@]}"; do
-  sz="$(file_size_bytes "$f")"
-  TARGET_BYTES=$((TARGET_BYTES + sz))
-done
+# WHAT: 调用 FFmpeg 生成拼图；HOW: 先应用完整的拼接滤镜，随后用调用方选定的参数编码一帧；WHY: 普通压缩与匹配压缩都共用同一份布局逻辑。
+render_montage() {
+    # WHAT: 保存当前要写入的路径；HOW: 用局部变量接收首参数；WHY: 剩余参数可以按原始顺序转交 FFmpeg。
+    local destination="$1"
+    # WHAT: 从参数列表取走输出路径；HOW: 将指针移过第一项；WHY: 后续 "$@" 只包含编码选项。
+    shift
+    # WHAT: 生成静态拼接图；HOW: 提供逐文件输入、单线程滤镜图、输出标签和编码选项；WHY: 错误时中断，路径空格不会破坏调用。
+    ffmpeg -hide_banner -loglevel error -nostdin -xerror -y -filter_complex_threads 1 "${INPUT_FLAGS[@]}" -filter_complex "$FILTER" -map '[out]' -frames:v 1 "$@" "$destination"
+    # WHAT: 完成拼图渲染；HOW: 闭合函数定义；WHY: 产物可供直接发布或进一步比较大小。
+}
 
-# =============================================================================
-# 计算像素比例
-# 用于估算输出文件的预期大小
-# 原理：如果输出像素是输入的4倍，文件大小也应该大约是4倍
-# =============================================================================
-# TOTAL_INPUT_PIXELS：所有输入图片的像素总数
-TOTAL_INPUT_PIXELS=0
-for i in "${!INPUTS[@]}"; do
-  iw="${INPUT_W[$i]}"
-  ih="${INPUT_H[$i]}"
-  TOTAL_INPUT_PIXELS=$((TOTAL_INPUT_PIXELS + iw * ih))
-done
-# OUTPUT_PIXELS：输出图片的像素总数
-OUTPUT_PIXELS=$((CELL_W * CELL_H * N))
-
-# =============================================================================
-# 根据输出格式和压缩模式执行拼接
-# =============================================================================
-if [[ "$OUTPUT_EXT" == "png" ]]; then
-  # ==================== PNG 格式输出 ====================
-  if [[ "$COMPRESS_MODE" == "on" ]]; then
-    # 压缩模式：使用压缩级别6（平衡大小和速度）
-    # ffmpeg 参数说明：
-    # "${FF_ARGS[@]}"：输入文件参数
-    # -filter_complex "$FILTER"：应用滤镜图
-    # -map "[out]"：选择滤镜图的输出流
-    # -frames:v 1：只输出一帧（因为是静态图片）
-    # -c:v png：使用PNG编码器
-    # -compression_level 6：压缩级别（0=无压缩，9=最大压缩）
-    # "$OUTPUT"：输出文件路径
-    ffmpeg "${FF_ARGS[@]}" -filter_complex "$FILTER" -map "[out]" -frames:v 1 -c:v png -compression_level 6 "$OUTPUT"
-  elif [[ "$COMPRESS_MODE" == "off" ]]; then
-    # 不压缩模式：使用压缩级别0（最快，文件最大）
-    ffmpeg "${FF_ARGS[@]}" -filter_complex "$FILTER" -map "[out]" -frames:v 1 -c:v png -compression_level 0 "$OUTPUT"
-  else
-    # match 模式：尝试所有压缩级别，选择最接近目标大小的
-    # PNG 是无损格式，文件大小由内容和压缩级别决定
-    tmp_dir="$(mktemp -d)"  # 创建临时目录
-    best_level=6
-    best_diff=-1
-    best_size=0
-    # 尝试压缩级别 0-9
-    for level in 0 1 2 3 4 5 6 7 8 9; do
-      tmp_out="${tmp_dir}/l${level}.png"
-      # 使用指定压缩级别生成临时文件
-      ffmpeg "${FF_ARGS[@]}" -filter_complex "$FILTER" -map "[out]" -frames:v 1 -c:v png -compression_level "$level" "$tmp_out" >/dev/null 2>&1
-      # 获取文件大小
-      current_size="$(file_size_bytes "$tmp_out")"
-      # 计算与目标的差异
-      current_diff="$(abs_diff "$current_size" "$TARGET_BYTES")"
-      # 如果是目前最接近的，记录
-      if (( best_diff == -1 || current_diff < best_diff )); then
-        best_level="$level"
-        best_diff="$current_diff"
-        best_size="$current_size"
-      fi
+# WHAT: 找到最接近目标大小的编码；HOW: 先渲染无损拼图，再逐个比较压缩级别或 JPEG 质量；WHY: 不需要为每个候选重新读取和拼接原图。
+render_matching_size() {
+    # WHAT: 建立大小和候选跟踪变量；HOW: 设置目标字节初始值并准备暂存路径；WHY: 整个搜索过程始终在这个调用的私有目录完成。
+    local input target=0 bytes level diff best_level best_diff=-1 best_bytes=0
+    # WHAT: 定义候选图和无损拼图位置；HOW: 以私有目录构造两个不同的名字；WHY: 后续搜索时只需保存一个正在比较的候选。
+    local base="$MEDIA_WORK_DIR/montage.png" candidate="$MEDIA_WORK_DIR/candidate.$EXT"
+    # WHAT: 统计所有原图的字节数；HOW: 逐张读取文件长度并累加；WHY: 匹配模式的目标从输入媒体总大小确定。
+    for input in "${MEDIA_IMAGES[@]}"; do
+        # WHAT: 读取一张图的精确文件长度；HOW: 用 wc 计数字节的公共函数读取路径；WHY: 不依赖某个系统特有的 stat 参数。
+        bytes=$(media_file_bytes "$input")
+        # WHAT: 加入当前图的字节数；HOW: 将字节长度累加至匹配目标；WHY: 每张来源图都参与估计。
+        target=$((target + bytes))
+        # WHAT: 完成输入大小统计；HOW: 闭合 for；WHY: 可按输出格式解释目标尺寸。
     done
-    # 复制最佳结果到输出路径
-    cp "${tmp_dir}/l${best_level}.png" "$OUTPUT"
-    rm -rf "$tmp_dir"  # 清理临时目录
-    echo "[INFO] match mode (PNG) picked compression_level=${best_level}, output=${best_size} bytes, input_total=${TARGET_BYTES} bytes." >&2
-    # 如果输出大于输入，显示比例
-    if (( best_size > TARGET_BYTES )); then
-      ratio=$((best_size * 100 / TARGET_BYTES))
-      echo "[INFO] Output is ${ratio}% of input total (pixel ratio: ${OUTPUT_PIXELS}/${TOTAL_INPUT_PIXELS})." >&2
+    # WHAT: 准备编码参数集合；HOW: 用数组记录编码器、质量选项名和上下限；WHY: 循环只改变当前要尝试的整数值。
+    local -a encoding=(-c:v png -compression_level)
+    # WHAT: 设置 PNG 默认搜索范围；HOW: 从零级遍历到九级；WHY: 该范围由 FFmpeg 的 PNG 编码器支持。
+    local min=0 max=9
+    # WHAT: 查找 JPEG 格式分支；HOW: 判断后缀为 jpg 或 jpeg；WHY: JPEG 用质量等级和按像素比例调整的目标。
+    if [[ "$EXT" == jpg || "$EXT" == jpeg ]]; then
+        # WHAT: 切换到 JPEG 质量参数；HOW: 选择 MJPEG 编码器和一到三十一的质量范围；WHY: JPEG 需要通过质量整数改变码流大小。
+        encoding=(-c:v mjpeg -pix_fmt yuvj444p -q:v) min=1 max=31
+        # WHAT: 按已用单元格像素数调整 JPEG 目标；HOW: 以单元格总像素除以所有原图像素数；WHY: 延续原命令对缩放与填充面积的大小估算。
+        target=$((target * CELL_WIDTH * CELL_HEIGHT * COUNT / TOTAL_PIXELS))
+    # WHAT: 完成各格式目标配置；HOW: 闭合 if；WHY: 两种格式都共享下面的绝对差值比较。
     fi
-  fi
-elif [[ "$OUTPUT_EXT" == "jpg" || "$OUTPUT_EXT" == "jpeg" ]]; then
-  # ==================== JPEG 格式输出 ====================
-  if [[ "$COMPRESS_MODE" == "on" ]]; then
-    # 压缩模式：使用指定的质量值
-    # -q:v $JPG_QUALITY：JPEG质量（1=最好，31=最差）
-    ffmpeg "${FF_ARGS[@]}" -filter_complex "$FILTER" -map "[out]" -frames:v 1 -q:v "$JPG_QUALITY" "$OUTPUT"
-  elif [[ "$COMPRESS_MODE" == "off" ]]; then
-    # 不压缩模式：使用最高质量（q=1）
-    ffmpeg "${FF_ARGS[@]}" -filter_complex "$FILTER" -map "[out]" -frames:v 1 -q:v 1 "$OUTPUT"
-    echo "[WARN] JPG is always lossy. --compress off uses highest JPEG quality (q=1)." >&2
-  else
-    # match 模式：根据像素比例调整目标大小
-    # 原理：如果输出像素是输入的4倍，目标大小也应该是4倍
-    if (( TOTAL_INPUT_PIXELS > 0 )); then
-      SCALED_TARGET=$((TARGET_BYTES * OUTPUT_PIXELS / TOTAL_INPUT_PIXELS))
-    else
-      SCALED_TARGET="$TARGET_BYTES"
-    fi
-    echo "[INFO] match mode (JPG) scaled target: ${SCALED_TARGET} bytes (pixel ratio: ${OUTPUT_PIXELS}/${TOTAL_INPUT_PIXELS})." >&2
-
-    # 尝试质量值 1-31，选择最接近目标的
-    tmp_dir="$(mktemp -d)"
-    best_q=1
-    best_diff=-1
-    best_size=0
-    for q in $(seq 1 31); do
-      tmp_out="${tmp_dir}/q${q}.jpg"
-      # 使用指定质量生成临时文件
-      ffmpeg "${FF_ARGS[@]}" -filter_complex "$FILTER" -map "[out]" -frames:v 1 -q:v "$q" "$tmp_out" >/dev/null 2>&1
-      current_size="$(file_size_bytes "$tmp_out")"
-      current_diff="$(abs_diff "$current_size" "$SCALED_TARGET")"
-      if (( best_diff == -1 || current_diff < best_diff )); then
-        best_q="$q"
-        best_diff="$current_diff"
-        best_size="$current_size"
-      fi
+    # WHAT: 生成一张可重复编码的无损底图；HOW: 以快速压缩的 PNG 暂存一次拼接结果；WHY: 后续调节质量时布局和像素内容保持不变。
+    render_montage "$base" -c:v png -compression_level 1 -update 1
+    # WHAT: 遍历支持的压缩或质量等级；HOW: 从格式最小值循环到最大值；WHY: 文件大小与等级未必单调，逐项评估才能选出最接近的候选。
+    for ((level = min; level <= max; level++)); do
+        # WHAT: 编码当前质量的候选图；HOW: 读取同一张无损底图并覆盖仅本脚本拥有的临时候选；WHY: 输出文件从未在这一阶段被覆盖或公开。
+        ffmpeg -hide_banner -loglevel error -nostdin -xerror -y -protocol_whitelist file -f image2 -pattern_type none -i "$base" -frames:v 1 "${encoding[@]}" "$level" -update 1 "$candidate"
+        # WHAT: 测量候选的实际字节数；HOW: 读取 FFmpeg 生成的文件长度；WHY: 真实编码结果比对压缩率的猜测更准确。
+        bytes=$(media_file_bytes "$candidate")
+        # WHAT: 计算候选与目标的差值；HOW: 用文件字节数减去目标字节数；WHY: 小于目标或大于目标都按离目标的距离评估。
+        diff=$((bytes - target))
+        # WHAT: 判断差值是否为负数；HOW: 比较差值与零；WHY: 比较接近程度需要非负距离。
+        if ((diff < 0)); then
+            # WHAT: 得到差值的绝对值；HOW: 对负差值取相反数；WHY: 让两个方向的偏离具备相同权重。
+            diff=$((-diff))
+        # WHAT: 完成绝对差值计算；HOW: 闭合 if；WHY: 现在可直接与先前最佳候选的距离比较。
+        fi
+        # WHAT: 选择首个或更接近的候选；HOW: 只在未选取或目标差值减小时保存；WHY: 各次同差值时沿用先选参数，结果更稳定。
+        if ((best_diff < 0 || diff < best_diff)); then
+            # WHAT: 保存该候选的等级和大小；HOW: 同时更新最佳距离、质量和字节记录；WHY: 后续候选与同一组最佳结果比较。
+            best_diff="$diff" best_level="$level" best_bytes="$bytes"
+            # WHAT: 暂存当前最佳文件；HOW: 在工作目录里把候选移动为结果名；WHY: 下一次编码不会销毁已经找到的最佳文件。
+            mv -f -- "$candidate" "$RESULT"
+        # WHAT: 完成一次候选选择；HOW: 闭合 if；WHY: 仅最佳文件会保留到最终发布。
+        fi
+        # WHAT: 完成所有候选的比较；HOW: 闭合 for；WHY: 剩下的是与目标字节数最接近的文件。
     done
-    # 复制最佳结果到输出路径
-    cp "${tmp_dir}/q${best_q}.jpg" "$OUTPUT"
-    rm -rf "$tmp_dir"  # 清理临时目录
-    echo "[INFO] match mode (JPG) picked q=${best_q}, output=${best_size} bytes, scaled_target=${SCALED_TARGET} bytes." >&2
-  fi
-  echo "[WARN] JPG is lossy. Use .png output for lossless quality." >&2
-else
-  # ==================== 其他格式输出 ====================
-  if [[ "$COMPRESS_MODE" == "match" ]]; then
-    echo "[WARN] --compress match is optimized for png/jpg outputs; applying default encoding for .$OUTPUT_EXT." >&2
-  fi
-  # 使用默认编码
-  ffmpeg "${FF_ARGS[@]}" -filter_complex "$FILTER" -map "[out]" -frames:v 1 "$OUTPUT"
+    # WHAT: 报告匹配到的压缩或质量值；HOW: 将实际大小、参数和目标大小写到标准错误；WHY: 内容决定压缩率，用户可看到真实差距。
+    printf '[INFO] Match picked level=%d, output=%d bytes, target=%d bytes.\n' "$best_level" "$best_bytes" "$target" >&2
+    # WHAT: 完成大小匹配；HOW: 闭合函数定义；WHY: 最佳结果可交给无覆盖发布函数。
+}
+
+# WHAT: 依据格式和压缩模式选择编码流程；HOW: 匹配扩展名与压缩模式拼成的组合；WHY: PNG、JPEG 和其他 FFmpeg 格式使用不同的参数。
+case "$EXT:$COMPRESS_MODE" in
+    # WHAT: 识别支持匹配大小的格式；HOW: 选择处于 match 模式的 PNG 或 JPEG；WHY: 仅这两类有脚本定义的完整搜索范围。
+    png:match | jpg:match | jpeg:match)
+        # WHAT: 生成大小最佳匹配的结果；HOW: 调用候选筛选函数；WHY: 用户要求尽可能接近估算目标。
+        render_matching_size
+        # WHAT: 完成匹配编码分支；HOW: 结束当前模式；WHY: 结果已统一留在暂存路径。
+        ;;
+    # WHAT: 识别常规 PNG 压缩；HOW: 匹配 PNG 文件与 on 模式；WHY: 可用标准无损压缩减少文件大小。
+    png:on)
+        # WHAT: 以正常压缩级别编码 PNG；HOW: 使用 PNG 编码器和级别六；WHY: 保留像素质量且压缩时间适中。
+        render_montage "$RESULT" -c:v png -compression_level 6 -update 1
+        # WHAT: 完成常规 PNG 分支；HOW: 结束当前编码项；WHY: 不再套用其他输出参数。
+        ;;
+    # WHAT: 识别关闭 PNG 压缩的请求；HOW: 匹配 PNG 文件和 off 模式；WHY: 希望尽量省掉压缩处理。
+    png:off)
+        # WHAT: 保存低压缩开销的无损 PNG；HOW: 使用 PNG 编码器和级别零；WHY: 不执行常规大小压缩，图像仍可无损读取。
+        render_montage "$RESULT" -c:v png -compression_level 0 -update 1
+        # WHAT: 完成关闭 PNG 压缩的分支；HOW: 结束当前编码项；WHY: 产物已保存在最终暂存路径。
+        ;;
+    # WHAT: 识别非匹配模式的 JPEG 输出；HOW: 判断文件后缀和 on、off 模式；WHY: 该流程按请求的质量生成单一结果。
+    jpg:* | jpeg:*)
+        # WHAT: 判断用户是否请求关闭压缩的最高 JPEG 质量；HOW: 匹配 off 模式；WHY: JPEG 最高质量应优先于默认质量参数。
+        if [[ "$COMPRESS_MODE" == off ]]; then
+            # WHAT: 选择 JPEG 的最高质量；HOW: 把质量值设为一；WHY: 该选项保留旧的高质量 JPEG 行为。
+            JPG_QUALITY=1
+        # WHAT: 完成 JPEG 品质选择；HOW: 闭合 if；WHY: 两种模式都使用同一个 JPEG 编码调用。
+        fi
+        # WHAT: 按确定质量编码 JPEG；HOW: 指定 MJPEG 编码器及质量值；WHY: 普通质量由用户控制且不需要多次编码。
+        render_montage "$RESULT" -c:v mjpeg -pix_fmt yuvj444p -q:v "$JPG_QUALITY" -update 1
+        # WHAT: 完成 JPEG 编码流程；HOW: 关闭当前模式；WHY: 后续仅依扩展名提示 JPEG 有损特性。
+        ;;
+    # WHAT: 处理其他文件后缀；HOW: 将没有专门配置的格式交给 FFmpeg 默认推断；WHY: 原命令允许输出 FFmpeg 支持的其他格式。
+    *)
+        # WHAT: 检查是否指定了未专门支持的匹配模式；HOW: 对比传入的压缩模式；WHY: 默认编码不会做大小搜索。
+        if [[ "$COMPRESS_MODE" == match ]]; then
+            # WHAT: 说明此格式采用默认设置；HOW: 将带目标扩展名的提示写到标准错误；WHY: 调用者能知道匹配大小仅支持 PNG 与 JPEG。
+            printf '[WARN] Using the default encoding for .%s. Match supports PNG and JPEG.\n' "$EXT" >&2
+        # WHAT: 完成匹配提示判断；HOW: 闭合 if；WHY: 默认编码仍会尝试生成用户请求的格式。
+        fi
+        # WHAT: 生成 FFmpeg 自动选择的媒体格式；HOW: 只提供带扩展名的暂存路径；WHY: 扩展名决定默认编码器和封装器。
+        render_montage "$RESULT"
+        # WHAT: 完成默认输出分支；HOW: 结束这一项；WHY: 编码结果统一发布。
+        ;;
+        # WHAT: 完成全部编码路径；HOW: 闭合 case；WHY: 成功时 RESULT 指向唯一的目标产物。
+esac
+# WHAT: 在 JPEG 情况下提示有损压缩；HOW: 判断 JPEG 文件后缀后输出标准错误提示；WHY: 即使选最高质量，JPEG 仍有量化损失。
+if [[ "$EXT" == jpg || "$EXT" == jpeg ]]; then
+    # WHAT: 提示 JPEG 结果的质量特性；HOW: 打印有损格式说明并给出无损格式名；WHY: 用户可据此判断打印或存档需求。
+    printf '[WARN] JPEG is lossy. PNG preserves pixels losslessly.\n' >&2
+# WHAT: 完成输出格式提示；HOW: 闭合 if；WHY: PNG 和其他结果不需要这条 JPEG 专属提示。
 fi
-
-echo "[OK] Image montage saved: $OUTPUT"
+# WHAT: 发布拼接结果；HOW: 通过无覆盖方式链接已完成的暂存文件；WHY: 现有文件和输入都不会被替换。
+media_publish "$RESULT" "$OUTPUT"
+# WHAT: 报告拼图位置；HOW: 把最终绝对路径写到标准输出；WHY: 网页与命令行调用者可定位生成的文件。
+printf '[OK] Image montage saved: %s\n' "$OUTPUT"
