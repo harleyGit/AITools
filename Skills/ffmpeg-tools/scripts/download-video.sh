@@ -171,8 +171,10 @@ download_with_ytdlp() {
     fi
     # WHAT: 下载单个网页视频或流；HOW: 优先请求 720p 及以下并在合并后取得真实结果路径，忽略本地配置且保留证书检查；WHY: 可处理不同容器，也不会把 URL 和凭据写进调用日志。
     if SOURCE=$(yt-dlp --ignore-config "${web_options[@]+"${web_options[@]}"}" --no-playlist --no-overwrites --no-part --no-simulate --print after_move:filepath -f 'bv*[height<=720]+ba/b[height<=720]/b' --merge-output-format mp4 --embed-metadata --downloader-args 'ffmpeg_i:-tls_verify 1' "${authentication[@]+"${authentication[@]}"}" -o "${MEDIA_WORK_DIR//%/%%}/source.%(ext)s" -- "$URL" 2>"$MEDIA_WORK_DIR/yt-dlp.log"); then
-        # WHAT: 检查下载选中的真实路径；HOW: 要求由本次 -o 模板写入工作区的普通文件；WHY: 日志或其他来源的路径不可作为已下载产物发布。
-        [[ "$SOURCE" == "$MEDIA_WORK_DIR"/source.* && -f "$SOURCE" && ! -L "$SOURCE" ]] || media_error 'yt-dlp did not report a usable downloaded file.'
+        # WHAT: 校验下载文件的位置和类型；HOW: 用 -ef 比较父目录与工作区，再检查文件名、普通文件和符号链接；WHY: yt-dlp 会合并路径中的重复斜杠，同一目录可能有不同的路径写法。
+        [[ "${SOURCE%/*}" -ef "$MEDIA_WORK_DIR" && "${SOURCE##*/}" == source.* && -f "$SOURCE" && ! -L "$SOURCE" ]] || media_error 'yt-dlp did not report a usable downloaded file.'
+        # WHAT: 统一后续处理的路径；HOW: 用工作区路径和已验证的文件名重建来源；WHY: 直接发布时能识别暂存文件并避免重复复制。
+        SOURCE="$MEDIA_WORK_DIR/${SOURCE##*/}"
     # WHAT: 对失败下载给出脱敏诊断；HOW: 使用工作区中保存的工具日志判断错误种类；WHY: 包含签名地址的原始错误无需回显。
     else
         # WHAT: 检查是否为证书错误；HOW: 在私有日志中匹配常见证书失败文案；WHY: 可给出准确提示而不公开完整地址。
