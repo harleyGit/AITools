@@ -89,12 +89,6 @@ order.addEventListener('click', event => {
 mediaForm.addEventListener('input', event => {
   if (event.target.name === 'url') mediaForm.elements.video.value = '';
   if (event.target.name === 'video') mediaForm.elements.url.value = '';
-  if (['url', 'video'].includes(event.target.name)) {
-    const login = document.querySelector('#hg-bili-login');
-    login.hidden = !/^https:\/\/(www\.)?bilibili\.com\/video\//.test(mediaForm.elements.url.value);
-    login.open = false;
-    mediaForm.elements.biliCookies.value = '';
-  }
   resetOutput();
   updateControls();
 });
@@ -117,8 +111,9 @@ mediaForm.addEventListener('submit', async event => {
     results.dispatchEvent(new CustomEvent('generated', { detail: result }));
     if (mediaMode === 'video') {
       const resolution = result.resolution?.replace('x', ' × ');
-      const hint = !data.get('biliCookies')?.size && !document.querySelector('#hg-bili-login').hidden
-        ? ' 匿名下载可能限制画质，可在「获取 B 站高清画质」中选择登录文件。' : '';
+      const shortEdge = Math.min(...(result.resolution || '').split('x').map(Number));
+      const hint = data.get('url') && resolution && shortEdge < 1080
+        ? ' 当前链接可用画质低于 1080P，已保留原始尺寸。' : '';
       mediaMessage(`处理完成${resolution ? ` · ${resolution}` : ''}。${hint}`);
     } else {
       mediaMessage(mediaMode === 'pdf' ? `已生成 ${images.length} 页 A4 PDF。` : '处理完成。');
@@ -127,7 +122,6 @@ mediaForm.addEventListener('submit', async event => {
   } catch (error) {
     mediaMessage(error.message, true);
   } finally {
-    mediaForm.elements.biliCookies.value = '';
     updateControls();
   }
 });

@@ -346,8 +346,6 @@ for ((i = 0; i < count; i++)); do
         collage:png | collage:jpg | collage:jpeg | collage:webp | collage:bmp | collage:tif | collage:tiff | pdf:png | pdf:jpg | pdf:jpeg | pdf:webp | pdf:bmp | pdf:tif | pdf:tiff) ;;
         # WHAT: 允许 MP4 视频；HOW: 将视频上传后缀限制为 mp4；WHY: 后续强制按 MP4 容器读取。
         video:mp4) ;;
-        # WHAT: 接收可选的 B 站登录文件；HOW: 只接收小型 TXT 文件并在视频分支校验站点；WHY: 登录数据只能用于用户主动选择的 B 站下载。
-        video:txt) ((size <= 1048576)) || fail 'B 站登录文件不能超过 1 MB。' ;;
         # WHAT: 拒绝不支持的格式；HOW: 在默认分支返回提示；WHY: 扩展名也用来构造临时文件路径。
         *) fail '不支持此文件格式。' ;;
             # WHAT: 完成扩展名验证；HOW: 关闭分支；WHY: 后续可安全使用规范化后缀。
@@ -455,8 +453,6 @@ select_video_source() {
         return 0
     # WHAT: 完成视频页识别；HOW: 闭合条件；WHY: 其他输入继续按公开直链规则检查。
     fi
-    # WHAT: 限制登录文件用途；HOW: 在直链下载前拒绝带登录信息的请求；WHY: 只允许已验证的 B 站视频页使用登录文件。
-    [[ ! -f "$work/bili-cookies.txt" ]] || fail '登录文件仅适用于 B 站视频页。'
     # WHAT: 处理公开直链；HOW: 将链接和本地目标路径传入受限下载函数；WHY: 直链仍需经过原有的公网 IPv4 和证书校验。
     download_mp4 "$source" "$url"
     # WHAT: 结束来源选择；HOW: 闭合函数；WHY: 调用方可按来源执行本地探测或网页下载。
@@ -569,18 +565,8 @@ case "$type" in
         [[ "$quicktime" == on || "$quicktime" == off ]] || fail '无效的视频输出方式。'
         # WHAT: 准备输入位置；HOW: 使用上传 MP4 的固定路径；WHY: 下载和本地上传共用后续校验。
         source="$work/1.mp4"
-        # WHAT: 区分本地视频与可选登录文件；HOW: 本地 MP4 以外的请求走原有链接校验；WHY: 防止把登录文件当作视频或发送到其他站点。
-        if [[ ! -f "$source" ]]; then
-            # WHAT: 校验登录文件用途；HOW: 有 TXT 文件时要求标准 B 站链接；WHY: 禁止在直链或其他站点使用登录信息。
-            if [[ -f "$work/1.txt" ]]; then
-                # WHAT: 筛选 B 站登录信息；HOW: 仅保留 Netscape 文件中的 B 站 SESSDATA，忽略其他站点和字段；WHY: 下载工具只需要本次请求的登录凭据。
-                LC_ALL=C awk -F '\t' 'BEGIN { print "# Netscape HTTP Cookie File" } { sub(/\r$/, "") } NF == 7 && $1 ~ /^(#HttpOnly_)?\.?bilibili\.com$/ && $6 == "SESSDATA" && length($7) > 0 { print; found=1 } END { if (!found) exit 1 }' "$work/1.txt" >"$work/bili-cookies.txt" || fail '请提供含有效 B 站登录信息的 Netscape 格式 TXT 文件。'
-            # WHAT: 完成登录文件检查；HOW: 闭合条件；WHY: 无登录文件时继续匿名处理。
-            fi
-            # WHAT: 选择远程来源；HOW: 复用标准 B 站链接和公网 MP4 直链校验；WHY: 保留原有分 P 及下载限制。
-            select_video_source
-        # WHAT: 完成来源选择；HOW: 闭合条件；WHY: 本地上传走后续 MP4 检查。
-        fi
+        # WHAT: 选择远程视频来源；HOW: 无本地文件时解析 B 站视频页或下载公开直链；WHY: 原始网页地址不直接交给媒体工具。
+        ((count != 0)) || select_video_source
         # WHAT: 区分本地输入；HOW: 仅对上传或直链下载的文件执行入口探测；WHY: B 站链接由视频脚本先下载再探测。
         if [[ "$source" == "$work/1.mp4" ]]; then
             # WHAT: 检查 MP4 容器；HOW: 仅允许 mov 解复用器和本地文件协议；WHY: 拒绝伪装成 MP4 的其他输入。
@@ -593,8 +579,6 @@ case "$type" in
         output=video.mp4 tool=download-video.sh
         # WHAT: 传递已校验的视频来源；HOW: 用 --url 指定本地文件或标准化的 B 站链接；WHY: 不允许浏览器传入任意脚本参数。
         args=(--url "$source" --quicktime "$quicktime" --output "$work/$output")
-        # WHAT: 使用已授权的 B 站登录信息；HOW: 仅在本次请求生成筛选文件时添加 --cookies；WHY: 处理完毕后工作区自动回收，不保存登录态。
-        [[ ! -f "$work/bili-cookies.txt" ]] || args+=(--cookies "$work/bili-cookies.txt")
         # WHAT: 完成视频分支；HOW: 结束 case 分支；WHY: 统一开始实际处理。
         ;;
         # WHAT: 完成选项处理；HOW: 关闭 case；WHY: 所有输出路径均已确定。

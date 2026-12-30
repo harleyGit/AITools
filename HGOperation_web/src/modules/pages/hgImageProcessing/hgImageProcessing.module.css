@@ -147,20 +147,6 @@
     font-size: 14px;
   }
 
-  #hg-bili-login {
-    margin-top: 18px;
-    font-size: 14px;
-  }
-
-  #hg-bili-login summary {
-    cursor: pointer;
-    color: #126b58;
-    font-weight: 500;
-  }
-
-  #hg-bili-login p { margin: 8px 0 12px; }
-  #hg-bili-login input { display: block; margin-top: 6px; max-width: 100%; }
-
   #hg-media-status {
     margin: 16px 0;
     white-space: pre-wrap;
