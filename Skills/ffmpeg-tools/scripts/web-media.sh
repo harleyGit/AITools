@@ -94,7 +94,7 @@ case "$type" in
     collage) ((count >= 2 && count <= 24)) || fail '拼接需要 2 至 24 张图片。' ;;
     # WHAT: 限制 PDF 数量；HOW: 比较一至二十四张；WHY: 每张图片对应一个页面。
     pdf) ((count >= 1 && count <= 24)) || fail 'PDF 需要 1 至 24 张图片。' ;;
-    # WHAT: 检查视频文件数；HOW: 允许零个或一个上传；WHY: 零个时可使用公开 MP4 直链。
+    # WHAT: 检查视频文件数；HOW: 允许零个或一个上传；WHY: 零个时可使用公开 MP4 直链或 B 站视频页。
     video) ((count <= 1)) || fail '每次只能处理一个视频。' ;;
     # WHAT: 拒绝未知处理；HOW: 使用默认分支；WHY: 不能由客户端选择其他可执行文件。
     *) fail '未知媒体操作。' ;;
@@ -195,12 +195,43 @@ number() {
     # WHAT: 完成数字函数；HOW: 闭合函数；WHY: 拼接和 PDF 共用数值校验。
 }
 
+# WHAT: 选择网页视频来源；HOW: 只把标准 B 站视频页转换为固定站点地址，其余链接交给直链校验；WHY: 网页不能向通用提取器传入任意地址。
+select_video_source() {
+    # WHAT: 读取表单视频链接；HOW: 用现有字段函数获取字符串；WHY: 只有未上传文件时才使用远程来源。
+    local url query part=''
+    # WHAT: 校验链接是否存在；HOW: 提取 url 字段；WHY: 缺失时直接提示可用的输入方式。
+    url=$(field url) || fail '请输入公开 HTTPS MP4 直链或 B 站视频链接。'
+    # WHAT: 匹配标准视频页；HOW: 限制 HTTPS 主机、BV 或 av 编号及路径结构；WHY: 排除自定义端口、凭据、短链和其他站点。
+    if [[ "$url" =~ ^https://(www\.)?bilibili\.com/video/(BV[[:alnum:]]{10}|av[1-9][0-9]*)/?(\?[^[:space:]#]*)?(#[^[:space:]]*)?$ ]]; then
+        # WHAT: 重建可信视频地址；HOW: 仅保留捕获的编号并固定主机；WHY: 跟踪参数、片段和未经验证的查询值不会传给下载器。
+        source="https://www.bilibili.com/video/${BASH_REMATCH[2]}/"
+        # WHAT: 提取查询部分；HOW: 忽略片段并用与号分隔参数；WHY: 分 P 参数可能位于分享链接末尾。
+        query="${url%%#*}"
+        # WHAT: 识别分 P 参数；HOW: 在参数边界匹配 p= 的值；WHY: 避免把其他字段中的数字当成分集编号。
+        if [[ "$query" =~ [\?\&]p=([^\&]*) ]]; then
+            # WHAT: 保存分集值；HOW: 先读取匹配组再做校验；WHY: 后续正则会覆盖 Bash 的匹配结果。
+            part=${BASH_REMATCH[1]}
+            # WHAT: 校验分集编号；HOW: 限制为正整数；WHY: 无效编号不能静默回退到第一集。
+            [[ "$part" =~ ^[1-9][0-9]{0,8}$ ]] || fail 'B 站分 P 编号必须是正整数。'
+            # WHAT: 指定下载分集；HOW: 在标准地址上追加 p 参数；WHY: 让 yt-dlp 仅提取指定分集。
+            source="${source}?p=$part"
+        # WHAT: 完成分集解析；HOW: 闭合条件；WHY: 普通视频页沿用默认分集。
+        fi
+        # WHAT: 限制网页处理文件大小；HOW: 设置 Bash 的单文件上限为 512 MiB；WHY: 音画合并及转码后的文件也受限。
+        ulimit -f 524288 || fail '无法设置视频大小限制。'
+        # WHAT: 交给现有视频脚本；HOW: 从函数返回并保留标准化地址；WHY: 由脚本统一完成下载、音画合并和兼容处理。
+        return 0
+    # WHAT: 完成视频页识别；HOW: 闭合条件；WHY: 其他输入继续按公开直链规则检查。
+    fi
+    # WHAT: 处理公开直链；HOW: 将链接和本地目标路径传入受限下载函数；WHY: 直链仍需经过原有的公网 IPv4 和证书校验。
+    download_mp4 "$source" "$url"
+    # WHAT: 结束来源选择；HOW: 闭合函数；WHY: 调用方可按来源执行本地探测或网页下载。
+}
+
 # WHAT: 下载授权的公开 MP4；HOW: 验证 HTTPS 地址并固定已核验的 IPv4；WHY: 网页下载接口不能访问本机或局域网资源。
 download_mp4() {
-    # WHAT: 提取视频链接；HOW: 读取表单 URL 字段；WHY: 未上传本地文件时须明确指定来源。
-    local url host ip a b c response
-    # WHAT: 获取地址；HOW: 读取可解析的字符串；WHY: 下载命令只接受用户提交的 HTTPS 直链。
-    url=$(field url) || fail '请输入公开的 HTTPS MP4 直链。'
+    # WHAT: 接收公开直链；HOW: 读取第二个参数；WHY: 复用来源选择阶段已经提取的表单值。
+    local url="$2" host ip a b c response
     # WHAT: 限制 URL 形式；HOW: 只接受域名或 IPv4、标准 HTTPS 端口及 MP4 路径；WHY: 排除凭据、自定义协议和异常主机写法。
     [[ "$url" =~ ^https://([A-Za-z0-9][A-Za-z0-9.-]*)(:443)?/[^[:space:]\#]*\.[mM][pP]4(\?[^[:space:]\#]*)?$ && "$url" != *\\* ]] || fail '请输入公开的 HTTPS MP4 直链。'
     # WHAT: 保存请求主机；HOW: 从已匹配的捕获组取出域名；WHY: 用同一主机做 DNS 核验和 TLS 证书校验。
@@ -306,15 +337,19 @@ case "$type" in
         [[ "$quicktime" == on || "$quicktime" == off ]] || fail '无效的视频输出方式。'
         # WHAT: 准备输入位置；HOW: 使用上传 MP4 的固定路径；WHY: 下载和本地上传共用后续校验。
         source="$work/1.mp4"
-        # WHAT: 必要时下载；HOW: 无本地文件时调用受限 HTTPS 函数；WHY: 用户输入的地址不直接交给 FFmpeg。
-        ((count != 0)) || download_mp4 "$source"
-        # WHAT: 检查 MP4 容器；HOW: 仅允许 mov 解复用器和本地文件协议；WHY: 拒绝伪装成 MP4 的其他输入。
-        ffprobe -v error -protocol_whitelist file -format_whitelist mov -select_streams v:0 -show_entries stream=codec_name -of csv=p=0 "$source" >"$work/video-info" 2>&1 || fail '无法读取 MP4。'
-        # WHAT: 验证视频轨；HOW: 确认探测输出非空；WHY: 只有音轨的容器无法在视频结果中预览。
-        [[ -s "$work/video-info" ]] || fail '文件中没有视频轨。'
+        # WHAT: 选择远程视频来源；HOW: 无上传文件时解析 B 站视频页或下载公开直链；WHY: 原始网页地址不直接交给媒体工具。
+        ((count != 0)) || select_video_source
+        # WHAT: 区分本地输入；HOW: 仅对上传或直链下载的文件执行入口探测；WHY: B 站链接由视频脚本先下载再探测。
+        if [[ "$source" == "$work/1.mp4" ]]; then
+            # WHAT: 检查 MP4 容器；HOW: 仅允许 mov 解复用器和本地文件协议；WHY: 拒绝伪装成 MP4 的其他输入。
+            ffprobe -v error -protocol_whitelist file -format_whitelist mov -select_streams v:0 -show_entries stream=codec_name -of csv=p=0 "$source" >"$work/video-info" 2>&1 || fail '无法读取 MP4。'
+            # WHAT: 验证视频轨；HOW: 确认探测输出非空；WHY: 只有音轨的容器无法在视频结果中预览。
+            [[ -s "$work/video-info" ]] || fail '文件中没有视频轨。'
+        # WHAT: 完成局部探测；HOW: 闭合条件；WHY: 两种来源都交给统一的输出流程。
+        fi
         # WHAT: 选择结果；HOW: 设置已知视频脚本、文件名和内容类型；WHY: 输出路径由当前任务控制。
         output=video.mp4 mime=video/mp4 tool=download-video.sh
-        # WHAT: 传递独立路径；HOW: 为 --url 指定已验证的本地文件；WHY: 视频脚本无需再联网或读取浏览器登录信息。
+        # WHAT: 传递已校验的视频来源；HOW: 用 --url 指定本地文件或标准化的 B 站链接；WHY: 网页只能选择来源和输出模式，不能传入登录参数。
         args=(--url "$source" --quicktime "$quicktime" --output "$work/$output")
         # WHAT: 完成视频分支；HOW: 结束 case 分支；WHY: 统一开始实际处理。
         ;;

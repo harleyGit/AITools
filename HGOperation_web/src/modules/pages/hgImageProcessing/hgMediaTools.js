@@ -107,7 +107,7 @@ mediaForm.addEventListener('submit', async event => {
   if (mediaMode !== 'video') {
     for (const item of images) data.append('images', item.file);
   } else if (!data.get('url') && !data.get('video')?.size) {
-    return mediaMessage('请选择本地视频或输入 MP4 直链。', true);
+    return mediaMessage('请选择本地 MP4 或输入公开 HTTPS MP4 直链、B 站视频页链接。', true);
   }
   updateControls(true);
   mediaMessage('本机脚本正在处理，请稍候…');

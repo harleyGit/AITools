@@ -52,7 +52,14 @@ bash scripts/download-video.sh --url './source.mp4' --quicktime off \
 
 默认将不兼容的编码转为 H.264 视频和 AAC 音频。`--quicktime off` 保留输入编码。输出必须与输入不同，目录权限不足时应选择当前用户可写的位置。普通 HTTPS 下载遵循证书校验。网页和流媒体 URL 由 `yt-dlp` 处理，是否能下载以及实际画质取决于来源。只有在明确获得登录态授权时，才在终端使用 `--cookies-from-browser` 或 `--cookies`。
 
-可执行 `ffprobe -v error -show_streams './video.mp4'`，检查编码、轨道和分辨率。不要把脚本输出中的认证链接、签名参数或 Cookie 内容发给其他人。
+下载 B 站分 P 时，给整个 URL 加引号。以下示例只下载第 5 分 P，输出路径须为新文件。
+
+```bash
+bash scripts/download-video.sh --url 'https://www.bilibili.com/video/BV1Yn7D6kE2a/?p=5' \
+    --output "$HOME/Desktop/BV1Yn7D6kE2a-P5.mp4"
+```
+
+脚本先在 `PATH` 中查找 `yt-dlp`，找不到时检查 `~/.local/bin/yt-dlp`。两个位置都缺少该工具时，可用 `brew install yt-dlp` 安装。可执行 `ffprobe -v error -show_streams './video.mp4'` 检查编码、轨道和分辨率。不要把脚本输出中的认证链接、签名参数或 Cookie 内容发给其他人。
 
 ## 从公共入口调用
 
@@ -62,7 +69,9 @@ bash scripts/web-media.sh pdf --output a4.pdf 1.png 2.png
 bash scripts/web-media.sh video --url ./source.mp4 --output movie.mp4
 ```
 
-终端子命令后面的参数直接交给对应媒体脚本。HG 工具箱使用同一个入口的 CGI 模式，上传文件保存在会话的私有临时目录。网页支持 PNG 或 JPEG 拼接、A4 PDF、本地 MP4 或公开 HTTPS MP4 直链。图片最多 24 张，上传请求总量最多 100 MB，公开直链最多 512 MB。网页版视频直链需要公网 IPv4 并直接返回文件，网页链接、Cookie 参数和流媒体入口在终端使用。
+终端子命令后面的参数直接交给对应媒体脚本。HG 工具箱使用同一个入口的 CGI 模式，上传文件保存在会话的私有临时目录。网页支持 PNG 或 JPEG 拼接、A4 PDF、本地 MP4、公开 HTTPS MP4 直链和 B 站视频页。图片最多 24 张，上传请求总量最多 100 MB。公开直链需要公网 IPv4 并直接返回文件，远程视频单文件上限为 512 MiB。
+
+启动 HG 工具箱后，在「图片处理 → 视频处理」粘贴已获授权的 B 站视频页地址，选择输出方式，点「处理视频」。完成后可预览并点击「下载文件」。支持 `https://www.bilibili.com/video/BV…/` 和 `https://www.bilibili.com/video/av…/`，分 P 由 `p` 指定，省略时默认第一集。网页使用 `yt-dlp` 匿名下载，其他站点的网页链接、Cookie 参数和流媒体入口在终端使用。
 
 ## 安装或分发 Skill
 

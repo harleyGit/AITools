@@ -123,8 +123,30 @@ media_prepare_output "$OUTPUT"
 
 # WHAT: 将网页或流媒体交给 yt-dlp；HOW: 使用单视频设置、证书验证默认值和安全的暂存路径；WHY: 保留此前网页解析、画质选择与显式登录选项。
 download_with_ytdlp() {
-    # WHAT: 检查当前下载路线的工具；HOW: 确认可执行的 yt-dlp 在 PATH 中；WHY: 用户可直接使用现有 CLI，无需脚本安装或调用解释器。
+    # WHAT: 优先使用已配置的下载工具；HOW: 在 PATH 中查找 yt-dlp，缺失时检查用户安装目录；WHY: 工具箱和非交互终端可能没有加载用户的 Shell 配置。
+    local user_home="${HOME:-}" PATH="$PATH"
+    # WHAT: 选择工具箱用户目录；HOW: 在 CGI 中读取启动器传递的 HG_USER_HOME；WHY: 服务进程的 HOME 可能与桌面用户不同。
+    if [[ -n ${GATEWAY_INTERFACE:-} ]]; then
+        # WHAT: 定位本机用户安装位置；HOW: 只取启动器设置的绝对目录；WHY: 不从网页表单读取命令路径。
+        user_home="${HG_USER_HOME:-}"
+    # WHAT: 结束目录选择；HOW: 闭合条件；WHY: 后续使用同一路径规则检查下载器。
+    fi
+    # WHAT: 检查用户安装的 yt-dlp；HOW: 在命令缺失时验证绝对路径指向可执行文件；WHY: 避免修改其他工具的搜索顺序。
+    if ! command -v yt-dlp >/dev/null 2>&1 && [[ "$user_home" == /* && -f "$user_home/.local/bin/yt-dlp" && -x "$user_home/.local/bin/yt-dlp" ]]; then
+        # WHAT: 选用已有下载器；HOW: 在函数的局部 PATH 末尾追加用户安装目录；WHY: 现有系统工具仍然优先，函数返回后恢复原路径。
+        PATH="$PATH:$user_home/.local/bin"
+    # WHAT: 完成下载器选择；HOW: 闭合条件；WHY: 两个位置都缺失时由统一检查报告错误。
+    fi
+    # WHAT: 校验选中的工具；HOW: 通过公共函数检查命令或绝对路径；WHY: 缺少依赖时给出明确的失败原因。
     media_require yt-dlp
+    # WHAT: 配置网页下载限制；HOW: 先准备空数组，仅在 CGI 请求中追加受限参数；WHY: 终端仍可处理其他站点及流媒体。
+    local -a web_options=()
+    # WHAT: 区分工具箱请求；HOW: 用 CGI 环境标记识别网页入口；WHY: 网页仅允许工具箱验证过的 B 站视频页。
+    if [[ -n ${GATEWAY_INTERFACE:-} ]]; then
+        # WHAT: 限制网页提取器和下载量；HOW: 仅启用 BiliBili，关闭插件和缓存并限制大小及连接时间；WHY: 避免通用网页解析和跨任务保留下载数据。
+        web_options=(--use-extractors BiliBili --no-plugin-dirs --no-cache-dir --max-filesize 512M --socket-timeout 15)
+    # WHAT: 完成网页限制设置；HOW: 闭合条件；WHY: 后续复用单视频下载和音画合并流程。
+    fi
     # WHAT: 检查合并及元数据写入依赖；HOW: 仅在走 yt-dlp 路线时确认 FFmpeg；WHY: 音画分轨下载或嵌入元数据可能需要该工具。
     media_require ffmpeg
     # WHAT: 准备认证参数数组；HOW: 初始化为空数组；WHY: 未显式传入 cookie 选项时不读取用户会话。
@@ -148,7 +170,7 @@ download_with_ytdlp() {
     # WHAT: 完成认证参数准备；HOW: 闭合 if；WHY: 下载调用可只携带用户指定的认证选项。
     fi
     # WHAT: 下载单个网页视频或流；HOW: 优先请求 720p 及以下并在合并后取得真实结果路径，忽略本地配置且保留证书检查；WHY: 可处理不同容器，也不会把 URL 和凭据写进调用日志。
-    if SOURCE=$(yt-dlp --ignore-config --no-playlist --no-overwrites --no-part --no-simulate --print after_move:filepath -f 'bv*[height<=720]+ba/b[height<=720]/b' --merge-output-format mp4 --embed-metadata --downloader-args 'ffmpeg_i:-tls_verify 1' "${authentication[@]+"${authentication[@]}"}" -o "${MEDIA_WORK_DIR//%/%%}/source.%(ext)s" -- "$URL" 2>"$MEDIA_WORK_DIR/yt-dlp.log"); then
+    if SOURCE=$(yt-dlp --ignore-config "${web_options[@]+"${web_options[@]}"}" --no-playlist --no-overwrites --no-part --no-simulate --print after_move:filepath -f 'bv*[height<=720]+ba/b[height<=720]/b' --merge-output-format mp4 --embed-metadata --downloader-args 'ffmpeg_i:-tls_verify 1' "${authentication[@]+"${authentication[@]}"}" -o "${MEDIA_WORK_DIR//%/%%}/source.%(ext)s" -- "$URL" 2>"$MEDIA_WORK_DIR/yt-dlp.log"); then
         # WHAT: 检查下载选中的真实路径；HOW: 要求由本次 -o 模板写入工作区的普通文件；WHY: 日志或其他来源的路径不可作为已下载产物发布。
         [[ "$SOURCE" == "$MEDIA_WORK_DIR"/source.* && -f "$SOURCE" && ! -L "$SOURCE" ]] || media_error 'yt-dlp did not report a usable downloaded file.'
     # WHAT: 对失败下载给出脱敏诊断；HOW: 使用工作区中保存的工具日志判断错误种类；WHY: 包含签名地址的原始错误无需回显。

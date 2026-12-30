@@ -77,9 +77,9 @@
         <label>页边距（300 DPI 像素）<input name="margin" type="number" min="0" max="1200" value="120" required></label>
       </div>
       <div data-panel="video" hidden>
-        <p>选择本地 MP4 或输入公开 HTTPS MP4 直链。可生成适合 QuickTime 播放的文件。</p>
+        <p>选择本地 MP4，或输入已获授权的公开 HTTPS MP4 直链、B 站视频页链接。B 站下载需要 yt-dlp，保留链接中的 p 参数即可选择分 P。</p>
         <div class="hg-fields">
-          <label class="hg-wide">视频链接<input name="url" type="url" placeholder="https://…/video.mp4"></label>
+          <label class="hg-wide">视频链接<input name="url" type="url" placeholder="https://www.bilibili.com/video/BV…/?p=5"></label>
           <label class="hg-wide">本地 MP4（最大 100 MB）<input name="video" type="file" accept=".mp4"></label>
           <label>输出方式<select name="quicktime"><option value="on">QuickTime 兼容</option><option value="off">保留编码</option></select></label>
         </div>
