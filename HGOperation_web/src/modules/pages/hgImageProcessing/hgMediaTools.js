@@ -5,6 +5,8 @@ const mediaStatus = document.querySelector('#hg-media-status');
 const generate = document.querySelector('#hg-generate');
 const output = document.querySelector('#hg-output');
 const resultLink = document.querySelector('#hg-download');
+const saveVideo = document.querySelector('#hg-save-video');
+let videoId;
 const outputPreview = document.querySelector('#hg-output-preview');
 const titles = { collage: '生成拼图', pdf: '生成 PDF', video: '处理视频' };
 let mediaMode;
@@ -18,6 +20,10 @@ function mediaMessage(text, error = false) {
 function resetOutput() {
   if (resultLink.href) URL.revokeObjectURL(resultLink.href);
   resultLink.removeAttribute('href');
+  videoId = null;
+  saveVideo.hidden = true;
+  saveVideo.disabled = false;
+  saveVideo.textContent = '保存到桌面';
   outputPreview.replaceChildren();
   output.hidden = true;
   mediaMessage('');
@@ -99,6 +105,27 @@ mediaForm.addEventListener('input', event => {
   updateControls();
 });
 
+saveVideo.addEventListener('click', async () => {
+  if (!videoId || saveVideo.disabled) return;
+  saveVideo.disabled = true;
+  updateControls(true);
+  mediaMessage('正在保存到桌面…');
+  const data = new FormData();
+  data.set('type', 'save-video');
+  data.set('id', videoId);
+  try {
+    const response = await hgRequest('media', data);
+    const filename = await response.text();
+    saveVideo.textContent = '已保存';
+    mediaMessage(`已保存到桌面 · ${filename}`);
+  } catch (error) {
+    saveVideo.disabled = false;
+    mediaMessage(error.message, true);
+  } finally {
+    updateControls();
+  }
+});
+
 mediaForm.addEventListener('submit', async event => {
   event.preventDefault();
   resetOutput();
@@ -114,6 +141,10 @@ mediaForm.addEventListener('submit', async event => {
   try {
     const response = await hgRequest('media', data);
     const blob = await response.blob();
+    videoId = response.headers.get('X-HG-Video-ID');
+    if (mediaMode === 'video' && !videoId) throw new Error('未收到视频编号，请重新处理。');
+    resultLink.hidden = mediaMode === 'video';
+    saveVideo.hidden = mediaMode !== 'video';
     resultLink.href = URL.createObjectURL(blob);
     resultLink.download = response.headers.get('Content-Disposition').split('"')[1];
     const size = blob.size >= 1048576 ? `${(blob.size / 1048576).toFixed(2)} MB` : `${(blob.size / 1024).toFixed(1)} KB`;

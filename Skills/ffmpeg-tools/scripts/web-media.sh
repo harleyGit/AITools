@@ -88,6 +88,44 @@ field() {
 type=$(field type) || fail '缺少媒体类型。'
 # WHAT: 读取文件总数；HOW: 提取 files 数组长度；WHY: 通过显式数量确定需要提取的文件。
 count=$(field files array) || fail '缺少文件列表。'
+# WHAT: 响应视频保存操作；HOW: 仅接受本次服务生成的视频编号，将对应文件发布到桌面；WHY: 浏览器无需重新上传视频，也不能指定任意路径。
+if [[ "$type" == save-video ]]; then
+    # WHAT: 验证保存请求；HOW: 检查空文件列表及正文边界；WHY: 保存操作只需要编号，不接收新的媒体数据。
+    ((count == 0 && offset == CONTENT_LENGTH + 1)) || fail '保存请求无效。'
+    # WHAT: 读取结果编号；HOW: 从已验证的请求头部提取字符串；WHY: 只允许选择本次工具箱运行期间生成的结果。
+    id=$(field id) || fail '缺少视频编号。'
+    # WHAT: 限制编号格式；HOW: 按系统生成的 UUID 格式校验；WHY: 禁止路径分隔符及目录跳转。
+    [[ "$id" =~ ^[A-F0-9]{8}-[A-F0-9]{4}-[A-F0-9]{4}-[A-F0-9]{4}-[A-F0-9]{12}$ ]] || fail '视频编号无效。'
+    # WHAT: 定位待保存视频；HOW: 在服务私有目录内拼接固定前缀和编号；WHY: 仅允许保存由视频处理流程生成的文件。
+    pending="$HG_RUNTIME/video-$id.mp4"
+    # WHAT: 检查待保存文件；HOW: 要求非空普通文件且排除符号链接；WHY: 已清理或已保存的结果不能再次发布。
+    [[ -f "$pending" && -s "$pending" && ! -L "$pending" ]] || fail '视频已保存或已过期，请重新处理。'
+    # WHAT: 确认桌面可用；HOW: 检查启动器提供的用户目录与桌面；WHY: 仅向当前用户的桌面写入。
+    [[ "$HG_USER_HOME" == /* && -d "$HG_USER_HOME/Desktop" ]] || fail '找不到桌面目录。'
+    # WHAT: 生成文件名；HOW: 组合处理时间和结果编号；WHY: 多个视频同时保存时也能区分文件。
+    created=$(/usr/bin/stat -f '%Sm' -t '%Y%m%d-%H%M%S' "$pending") || fail '视频已保存或已过期。'
+    # WHAT: 固定保存目标；HOW: 使用生成时间和编号前缀；WHY: 同一结果的并发请求使用同一个无覆盖目标。
+    filename="video-$created-${id:0:8}.mp4"
+    # WHAT: 确定桌面文件位置；HOW: 使用登录用户的桌面和生成的文件名；WHY: 避免请求指定输出路径。
+    destination="$HG_USER_HOME/Desktop/$filename"
+    # WHAT: 检查目标占用；HOW: 排除已有文件、目录和悬空链接；WHY: 同名内容不能被覆盖或当作目录使用。
+    [[ ! -e "$destination" && ! -L "$destination" ]] || fail '桌面已有同名文件，请先更名后重试。'
+    # WHAT: 创建桌面暂存文件；HOW: 在目标目录内用 mktemp 分配私有文件；WHY: 完整复制后可以在同一文件系统内改名。
+    staged=$(mktemp "$HG_USER_HOME/Desktop/.hg-video.XXXXXXXX") || fail '无法在桌面创建文件，请检查桌面访问权限。'
+    # WHAT: 登记退出清理；HOW: 在原有工作区清理之外删除暂存文件；WHY: 写入失败时不在桌面遗留半成品。
+    trap 'rm -f -- "$staged"; rm -rf -- "$work"' EXIT
+    # WHAT: 复制已处理的视频；HOW: 用 cat 写入私有文件；WHY: 保持预览内容并允许跨磁盘保存。
+    cat "$pending" >"$staged" || fail '写入桌面失败，请检查权限和可用空间后重试。'
+    # WHAT: 发布完整视频；HOW: 使用 mv -n 并检查源文件是否已移走；WHY: 桌面可能禁止硬链接，且同名文件出现时不能误报成功。
+    mv -n -h "$staged" "$destination" && [[ ! -e "$staged" && -s "$destination" ]] || fail '保存到桌面失败，请检查权限或同名文件后重试。'
+    # WHAT: 释放临时结果；HOW: 仅在桌面文件发布成功后删除待保存文件；WHY: 保存失败时仍可重试。
+    rm -f -- "$pending"
+    # WHAT: 返回保存结果；HOW: 以纯文本发送实际文件名；WHY: 页面可以显示用户在桌面上查找的名称。
+    printf 'Content-Type: text/plain; charset=utf-8\r\n\r\n%s' "$filename"
+    # WHAT: 结束保存请求；HOW: 正常退出并触发临时目录清理；WHY: 无需再次执行视频处理流程。
+    exit 0
+# WHAT: 完成保存分支；HOW: 闭合条件；WHY: 其余操作继续使用原有文件校验。
+fi
 # WHAT: 核对操作与文件数量；HOW: 用类目选项分别检查输入；WHY: 拼接至少两张图，PDF 至少一张图，视频最多一个文件。
 case "$type" in
     # WHAT: 限制拼接数量；HOW: 比较二至二十四张；WHY: 控制多路解码内存和处理时间。
@@ -361,6 +399,18 @@ esac
 [[ -s "$work/$output" ]] || fail '脚本没有生成有效输出。'
 # WHAT: 获取下载大小；HOW: 从系统 stat 读取字节数；WHY: 浏览器可以检测下载是否完整。
 length=$(/usr/bin/stat -f %z "$work/$output") || fail '无法读取输出大小。'
+# WHAT: 保留视频供用户确认保存；HOW: 在私有运行目录创建硬链接并返回编号；WHY: 预览完成后原工作区会被清理，保存时仍需访问完整视频。
+if [[ "$type" == video ]]; then
+    # WHAT: 清理旧预览；HOW: 仅删除运行目录中超过一小时的待保存视频；WHY: 未保存的预览不应随处理次数无限累积。
+    /usr/bin/find "$HG_RUNTIME" -maxdepth 1 -type f -name 'video-????????-????-????-????-????????????.mp4' -mmin +60 -delete
+    # WHAT: 分配结果编号；HOW: 用系统 UUID 区分本次视频；WHY: 多个页面可以独立保存各自的预览。
+    id=$(/usr/bin/uuidgen) || fail '无法创建视频编号。'
+    # WHAT: 暂存处理结果；HOW: 为工作区内的成品创建同盘硬链接；WHY: 不复制视频内容即可保留完整结果。
+    link "$work/$output" "$HG_RUNTIME/video-$id.mp4" || fail '无法暂存视频。'
+    # WHAT: 提供保存凭据；HOW: 在响应头返回编号；WHY: 页面只需提交编号即可保存对应视频。
+    printf 'X-HG-Video-ID: %s\r\n' "$id"
+# WHAT: 完成视频暂存；HOW: 闭合条件；WHY: 图片及 PDF 仍直接通过浏览器下载。
+fi
 # WHAT: 发送下载头；HOW: 标明格式、大小和固定文件名；WHY: 网页可生成文件下载和预览链接。
 printf 'Content-Type: %s\r\nContent-Disposition: attachment; filename="%s"\r\nContent-Length: %s\r\n\r\n' "$mime" "$output" "$length"
 # WHAT: 输出结果内容；HOW: 用 cat 逐字节发送文件；WHY: 避免把二进制文件保存在 Bash 变量中。
