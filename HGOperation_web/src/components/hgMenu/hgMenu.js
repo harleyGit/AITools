@@ -9,6 +9,9 @@ class HGMenu extends HTMLElement {
         <a href="#image-processing">
           <span class="hg-picture" aria-hidden="true"></span>图片处理
         </a>
+        <a href="#tool-guide">
+          <span class="hg-guide" aria-hidden="true">i</span>工具说明
+        </a>
       </nav>
       <div class="hg-local">文件仅在本机处理</div>
     `;

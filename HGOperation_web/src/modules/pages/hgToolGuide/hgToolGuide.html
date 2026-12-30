@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>工具说明</title>
+  <link rel="stylesheet" href="../hgPage/hgPage.module.css">
+  <link rel="stylesheet" href="hgToolGuide.module.css">
+</head>
+<body class="hg-page hg-guide-page">
+  <h1>工具说明</h1>
+  <h2>启动工具箱</h2>
+  <p>双击项目目录里的 <code>hgStart.command</code>，或在 <code>HGOperation_web</code> 目录运行 <code>./hgStart.command</code>。保留启动时打开的终端窗口，在浏览器访问 <a href="http://127.0.0.1:47831/HGMain.html" target="_top">本机工具箱</a>。</p>
+  <p>图片拼接、A4 PDF 和视频处理需要 FFmpeg。下载 B 站视频还需要 yt-dlp。直接打开 HTML 文件时，只能使用浏览器内的功能。</p>
+  <h2>保存与清理</h2>
+  <p>在「图片处理」下方的处理结果表中，点击缩略图可查看图片、阅读 PDF 或播放视频。点击「下载」将成品保存到桌面。刷新网页或切换工具后，仍可查看本次运行的结果。</p>
+  <p>点击「清理缓存」并确认，会立即删除该行的成品和缩略图。请先下载需要保留的文件。清理缓存和停止工具箱都只影响临时文件，桌面副本和原文件会保留。</p>
+  <p>工具箱在 <code>HGOperation_web/src/runtime/</code> 下为每次启动创建独立目录。处理过程中的上传副本和中间文件在任务结束时回收，成品保留到手动清理或停止工具箱。</p>
+  <h2>停止工具箱</h2>
+  <p>等处理完成并保存所需文件后，回到启动工具箱的终端窗口，按 <kbd>Ctrl</kbd> + <kbd>C</kbd>，等待命令退出。工具箱会停止服务并删除本次运行目录。关闭网页只会关闭界面，服务仍在运行。</p>
+  <p>强制退出可能留下临时文件。确认工具箱已停止后，可在 Finder 中检查 <code>src/runtime/</code>，删除已停止的那次运行留下的 <code>hg-web.*</code> 文件夹。</p>
+</body>
+</html>

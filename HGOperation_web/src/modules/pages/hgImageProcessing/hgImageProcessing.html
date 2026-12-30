@@ -8,6 +8,8 @@
   <link rel="stylesheet" href="hgImageProcessing.module.css">
   <script defer src="../hgPage/hgPage.js"></script>
   <script defer src="hgImageProcessing.js"></script>
+  <link rel="stylesheet" href="hgResults.module.css">
+  <script defer src="hgResults.js"></script>
   <script defer src="hgMediaTools.js"></script>
 </head>
 <body class="hg-page hg-image-processing">
@@ -87,14 +89,8 @@
       <div class="hg-toolbar"><button type="submit" id="hg-generate">生成拼图</button></div>
     </form>
     <p id="hg-media-status" role="status"></p>
-    <div id="hg-output" hidden>
-      <div class="hg-toolbar">
-        <strong id="hg-output-size"></strong>
-        <a class="hg-button" id="hg-download">下载文件</a>
-        <button type="button" id="hg-save-video" hidden>保存到桌面</button>
-      </div>
-      <div id="hg-output-preview"></div>
-    </div>
+    <div id="hg-results"></div>
+    <p class="hg-notice">工具箱如何启动、停止，以及处理结果和缓存何时清理？请看<a href="../../../../HGMain.html#tool-guide" target="_top">工具说明</a>。</p>
   </div>
 </body>
 </html>

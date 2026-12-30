@@ -88,38 +88,134 @@ field() {
 type=$(field type) || fail '缺少媒体类型。'
 # WHAT: 读取文件总数；HOW: 提取 files 数组长度；WHY: 通过显式数量确定需要提取的文件。
 count=$(field files array) || fail '缺少文件列表。'
-# WHAT: 响应视频保存操作；HOW: 仅接受本次服务生成的视频编号，将对应文件发布到桌面；WHY: 浏览器无需重新上传视频，也不能指定任意路径。
-if [[ "$type" == save-video ]]; then
-    # WHAT: 验证保存请求；HOW: 检查空文件列表及正文边界；WHY: 保存操作只需要编号，不接收新的媒体数据。
-    ((count == 0 && offset == CONTENT_LENGTH + 1)) || fail '保存请求无效。'
+# WHAT: 识别成品；HOW: 按固定文件名查找本次处理的输出；WHY: 浏览器不能选择服务器上的任意文件。
+read_result() {
+    # WHAT: 枚举允许的文件名；HOW: 只遍历四种已知输出；WHY: 缩略图和其他工作文件不能作为成品返回。
+    for output in collage.png collage.jpg images-a4.pdf video.mp4; do
+        # WHAT: 验证文件类型；HOW: 跳过空文件和符号链接；WHY: 只有完成的普通文件能被预览或保存。
+        [[ -s "$1/$output" && -f "$1/$output" && ! -L "$1/$output" ]] || continue
+        # WHAT: 设置成品路径；HOW: 使用已校验的目录和固定文件名；WHY: 实际文件路径由服务端维护。
+        pending="$1/$output"
+        # WHAT: 返回有效成品；HOW: 找到首个匹配文件即结束；WHY: 每个结果目录只包含一个成品。
+        return 0
+        # WHAT: 结束查找；HOW: 闭合循环；WHY: 缺失结果由调用方处理。
+    done
+    # WHAT: 标记结果缺失；HOW: 返回非零状态；WHY: 已删除的结果不能继续操作。
+    return 1
+    # WHAT: 完成成品检查；HOW: 闭合函数；WHY: 列表和单项操作共用校验。
+}
+
+# WHAT: 返回缓存条目；HOW: 从固定名称和系统文件属性构造 JSON；WHY: 文件名与编号均由工具箱生成，无需回显用户输入。
+result_info() {
+    # WHAT: 读取大小和时间；HOW: 用 stat 获取字节数与 Unix 时间；WHY: 刷新页面后也能恢复文件信息。
+    local details
+    # WHAT: 获取文件属性；HOW: 用固定格式返回两个数字；WHY: 列表按实际文件排序并展示磁盘占用。
+    details=$(/usr/bin/stat -f '"size":%z,"created":%m' "$pending") || return 1
+    # WHAT: 输出一条记录；HOW: 写入编号、名称及属性；WHY: 页面使用编号进行后续操作。
+    printf '{"id":"%s","name":"%s",%s}' "$id" "$output" "$details"
+    # WHAT: 完成条目输出；HOW: 闭合函数；WHY: 列表和生成结果使用同一结构。
+}
+
+# WHAT: 处理缓存请求；HOW: 限定操作类型并检查空文件列表及正文边界；WHY: 缓存操作无需重新上传媒体。
+if [[ "$type" =~ ^(list|preview|thumbnail|save|clear)$ ]]; then
+    # WHAT: 验证请求体；HOW: 要求仅包含元数据；WHY: 拒绝附加的未声明数据。
+    ((count == 0 && offset == CONTENT_LENGTH + 1)) || fail '缓存请求无效。'
+    # WHAT: 查询本次会话的全部结果；HOW: 只枚举运行目录内的成品目录；WHY: 其他会话和清理计划不可见。
+    if [[ "$type" == list ]]; then
+        # WHAT: 开始列表响应；HOW: 输出 JSON 数组头；WHY: 空目录也能返回有效列表。
+        printf 'Content-Type: application/json\r\n\r\n['
+        # WHAT: 初始化分隔符；HOW: 首条记录前留空；WHY: 避免多余逗号。
+        separator=''
+        # WHAT: 遍历已发布的结果；HOW: 使用固定目录前缀和编号长度；WHY: 请求工作区与缓存目录分开。
+        for result in "$HG_RUNTIME"/result-????????-????-????-????-????????????; do
+            # WHAT: 排除非法目录；HOW: 要求目录存在且不是符号链接；WHY: 避免越出本次运行目录。
+            [[ -d "$result" && ! -L "$result" ]] || continue
+            # WHAT: 提取编号；HOW: 去掉目录前缀；WHY: 页面只使用编号访问缓存。
+            id=${result##*/result-}
+            # WHAT: 验证编号；HOW: 检查 UUID 格式和对应成品；WHY: 只返回工具箱生成的完整记录。
+            [[ "$id" =~ ^[A-F0-9]{8}-[A-F0-9]{4}-[A-F0-9]{4}-[A-F0-9]{4}-[A-F0-9]{12}$ ]] || continue
+            # WHAT: 检查成品文件；HOW: 只读取有效目录中的固定文件名；WHY: 避免列出缺失或未完成的记录。
+            read_result "$result" || continue
+            # WHAT: 读取记录；HOW: 先准备完整条目再输出；WHY: 文件失效时仍能返回有效 JSON。
+            entry=$(result_info) || continue
+            # WHAT: 添加记录；HOW: 写入分隔符和条目；WHY: 保持数组格式正确。
+            printf '%s%s' "$separator" "$entry"
+            # WHAT: 更新分隔符；HOW: 后续条目以逗号分隔；WHY: 首条和后续条目共用输出逻辑。
+            separator=,
+            # WHAT: 结束枚举；HOW: 闭合循环；WHY: 完成当前会话列表。
+        done
+        # WHAT: 结束列表；HOW: 写入数组结尾；WHY: 浏览器可直接解析结果。
+        printf ']'
+        # WHAT: 完成列表请求；HOW: 正常退出；WHY: 无需进入文件处理分支。
+        exit 0
+    # WHAT: 完成列表处理；HOW: 闭合条件；WHY: 单项操作继续验证编号。
+    fi
     # WHAT: 读取结果编号；HOW: 从已验证的请求头部提取字符串；WHY: 只允许选择本次工具箱运行期间生成的结果。
-    id=$(field id) || fail '缺少视频编号。'
+    id=$(field id) || fail '缺少缓存编号。'
     # WHAT: 限制编号格式；HOW: 按系统生成的 UUID 格式校验；WHY: 禁止路径分隔符及目录跳转。
-    [[ "$id" =~ ^[A-F0-9]{8}-[A-F0-9]{4}-[A-F0-9]{4}-[A-F0-9]{4}-[A-F0-9]{12}$ ]] || fail '视频编号无效。'
-    # WHAT: 定位待保存视频；HOW: 在服务私有目录内拼接固定前缀和编号；WHY: 仅允许保存由视频处理流程生成的文件。
-    pending="$HG_RUNTIME/video-$id.mp4"
-    # WHAT: 检查待保存文件；HOW: 要求非空普通文件且排除符号链接；WHY: 已清理或已保存的结果不能再次发布。
-    [[ -f "$pending" && -s "$pending" && ! -L "$pending" ]] || fail '视频已保存或已过期，请重新处理。'
+    [[ "$id" =~ ^[A-F0-9]{8}-[A-F0-9]{4}-[A-F0-9]{4}-[A-F0-9]{4}-[A-F0-9]{12}$ ]] || fail '缓存编号无效。'
+    # WHAT: 定位缓存目录；HOW: 用已验证的编号拼接固定前缀；WHY: 所有操作都局限于本次会话。
+    result="$HG_RUNTIME/result-$id"
+    # WHAT: 检查结果；HOW: 验证目录和成品；WHY: 拒绝已清理的记录及符号链接。
+    [[ -d "$result" && ! -L "$result" ]] || fail '缓存已清理，请刷新列表。'
+    # WHAT: 校验成品；HOW: 只在已验证的目录中查找文件；WHY: 后续操作需要明确的成品路径。
+    read_result "$result" || fail '缓存已清理，请刷新列表。'
+    # WHAT: 清理指定结果；HOW: 只删除当前编号对应的私有目录；WHY: 成品和缩略图一起释放，桌面副本独立保留。
+    if [[ "$type" == clear ]]; then
+        # WHAT: 删除文件；HOW: 递归删除已校验的独立目录；WHY: 清理后不留对应缩略图或成品。
+        rm -rf -- "$result" || fail '清理失败，请重试。'
+        # WHAT: 确认清理成功；HOW: 返回空响应；WHY: 页面可移除对应行。
+        printf 'Status: 204 No Content\r\n\r\n'
+        # WHAT: 结束清理；HOW: 立即退出；WHY: 已删除的条目不再用于其他操作。
+        exit 0
+    # WHAT: 完成清理分支；HOW: 闭合条件；WHY: 其他操作继续使用成品。
+    fi
+    # WHAT: 提供预览数据；HOW: 以固定类型返回成品或缩略图；WHY: 预览只在用户点击时读取完整文件。
+    if [[ "$type" == preview || "$type" == thumbnail ]]; then
+        # WHAT: 选择媒体类型；HOW: 按已校验的文件名确定 MIME；WHY: 浏览器可按实际格式预览。
+        case "$output" in
+            # WHAT: 识别 PNG；HOW: 匹配拼图名称；WHY: 保留透明通道。
+            collage.png) mime=image/png ;;
+            # WHAT: 识别 JPEG；HOW: 匹配拼图名称；WHY: 使用通用 JPEG 类型。
+            collage.jpg) mime=image/jpeg ;;
+            # WHAT: 识别 PDF；HOW: 匹配 A4 文件名；WHY: 浏览器可打开文档预览。
+            images-a4.pdf) mime=application/pdf ;;
+            # WHAT: 识别视频；HOW: 匹配 MP4 文件名；WHY: 视频播放器需要正确类型。
+            video.mp4) mime=video/mp4 ;;
+                # WHAT: 完成类型识别；HOW: 闭合匹配；WHY: 缩略图可覆盖默认类型。
+        esac
+        # WHAT: 切换到缩略图；HOW: 按请求类型读取固定的 JPEG 文件；WHY: 列表无需加载原始视频或整份 PDF。
+        if [[ "$type" == thumbnail ]]; then
+            # WHAT: 选择缩略图；HOW: 使用缓存目录中的固定名称；WHY: 不接受外部文件名。
+            pending="$result/thumb.jpg" mime=image/jpeg
+            # WHAT: 检查缩略图；HOW: 仅接受非空普通文件；WHY: 防止读取符号链接或损坏的预览。
+            [[ -s "$pending" && -f "$pending" && ! -L "$pending" ]] || fail '缩略图不可用。'
+        # WHAT: 结束缩略图选择；HOW: 闭合条件；WHY: 两类文件使用同一响应流程。
+        fi
+        # WHAT: 输出预览头；HOW: 返回已识别的媒体类型；WHY: 页面可以直接创建预览对象。
+        printf 'Content-Type: %s\r\n\r\n' "$mime"
+        # WHAT: 发送预览；HOW: 逐字节输出文件；WHY: 避免在 Shell 变量中缓存二进制数据。
+        cat "$pending"
+        # WHAT: 结束预览请求；HOW: 保留读取状态退出；WHY: 浏览器请求不触发保存操作。
+        exit $?
+    # WHAT: 完成预览分支；HOW: 闭合条件；WHY: 余下操作为保存到桌面。
+    fi
     # WHAT: 确认桌面可用；HOW: 检查启动器提供的用户目录与桌面；WHY: 仅向当前用户的桌面写入。
     [[ "$HG_USER_HOME" == /* && -d "$HG_USER_HOME/Desktop" ]] || fail '找不到桌面目录。'
-    # WHAT: 生成文件名；HOW: 组合处理时间和结果编号；WHY: 多个视频同时保存时也能区分文件。
-    created=$(/usr/bin/stat -f '%Sm' -t '%Y%m%d-%H%M%S' "$pending") || fail '视频已保存或已过期。'
+    # WHAT: 获取生成时间；HOW: 读取成品修改时间；WHY: 多个结果同时保存时也能区分文件。
+    created=$(/usr/bin/stat -f '%Sm' -t '%Y%m%d-%H%M%S' "$pending") || fail '缓存已清理，请刷新列表。'
     # WHAT: 固定保存目标；HOW: 使用生成时间和编号前缀；WHY: 同一结果的并发请求使用同一个无覆盖目标。
-    filename="video-$created-${id:0:8}.mp4"
+    filename="${output%.*}-$created-${id:0:8}.${output##*.}"
     # WHAT: 确定桌面文件位置；HOW: 使用登录用户的桌面和生成的文件名；WHY: 避免请求指定输出路径。
     destination="$HG_USER_HOME/Desktop/$filename"
     # WHAT: 检查目标占用；HOW: 排除已有文件、目录和悬空链接；WHY: 同名内容不能被覆盖或当作目录使用。
     [[ ! -e "$destination" && ! -L "$destination" ]] || fail '桌面已有同名文件，请先更名后重试。'
-    # WHAT: 创建桌面暂存文件；HOW: 在目标目录内用 mktemp 分配私有文件；WHY: 完整复制后可以在同一文件系统内改名。
-    staged=$(mktemp "$HG_USER_HOME/Desktop/.hg-video.XXXXXXXX") || fail '无法在桌面创建文件，请检查桌面访问权限。'
-    # WHAT: 登记退出清理；HOW: 在原有工作区清理之外删除暂存文件；WHY: 写入失败时不在桌面遗留半成品。
-    trap 'rm -f -- "$staged"; rm -rf -- "$work"' EXIT
-    # WHAT: 复制已处理的视频；HOW: 用 cat 写入私有文件；WHY: 保持预览内容并允许跨磁盘保存。
-    cat "$pending" >"$staged" || fail '写入桌面失败，请检查权限和可用空间后重试。'
-    # WHAT: 发布完整视频；HOW: 使用 mv -n 并检查源文件是否已移走；WHY: 桌面可能禁止硬链接，且同名文件出现时不能误报成功。
+    # WHAT: 准备桌面副本；HOW: 在本次请求的工作区复制成品；WHY: 所有暂存文件留在项目目录内，原缓存可继续预览。
+    staged="$work/$filename"
+    # WHAT: 写入副本；HOW: 复制已完成的文件；WHY: 磁盘空间不足时可保留原有结果并重试。
+    cp "$pending" "$staged" || fail '复制文件失败，请检查可用空间后重试。'
+    # WHAT: 发布完整副本；HOW: 使用 mv -n 并核对源文件已移走；WHY: 保留同名文件，避免桌面硬链接限制。
     mv -n -h "$staged" "$destination" && [[ ! -e "$staged" && -s "$destination" ]] || fail '保存到桌面失败，请检查权限或同名文件后重试。'
-    # WHAT: 释放临时结果；HOW: 仅在桌面文件发布成功后删除待保存文件；WHY: 保存失败时仍可重试。
-    rm -f -- "$pending"
     # WHAT: 返回保存结果；HOW: 以纯文本发送实际文件名；WHY: 页面可以显示用户在桌面上查找的名称。
     printf 'Content-Type: text/plain; charset=utf-8\r\n\r\n%s' "$filename"
     # WHAT: 结束保存请求；HOW: 正常退出并触发临时目录清理；WHY: 无需再次执行视频处理流程。
@@ -344,9 +440,7 @@ case "$type" in
         # WHAT: 结束 JPEG 处理；HOW: 闭合条件；WHY: 可统一选择输出文件。
         fi
         # WHAT: 设置结果名称；HOW: 按所选格式创建固定文件名；WHY: 下载名称不需要信任输入图片名。
-        output="collage.$format" mime=image/png tool=compose-images.sh
-        # WHAT: 更新响应类型；HOW: JPEG 时改用 image/jpeg；WHY: 浏览器能正确显示预览。
-        [[ "$format" != jpg ]] || mime=image/jpeg
+        output="collage.$format" tool=compose-images.sh
         # WHAT: 整理输入和输出；HOW: 追加绝对输出路径与按顺序保存的图片；WHY: 文件名不会被解析成选项。
         args+=(--output "$work/$output" "${inputs[@]}")
         # WHAT: 完成拼接选项；HOW: 结束分支；WHY: 后续执行流程统一处理错误。
@@ -362,7 +456,7 @@ case "$type" in
         # WHAT: 核对页边距；HOW: 接受零至 1200 像素；WHY: 给纸张内容保留最小可见区域。
         margin=$(number margin 0 1200) || fail '页边距应为 0 至 1200 像素。'
         # WHAT: 配置结果；HOW: 选择固定 PDF 文件名和 MIME 类型；WHY: 浏览器可直接下载打印。
-        output=images-a4.pdf mime=application/pdf tool=images-to-a4-pdf.sh
+        output=images-a4.pdf tool=images-to-a4-pdf.sh
         # WHAT: 构造 PDF 参数；HOW: 传入纸张选项和全部图片；WHY: 数字文件名的自然顺序与网页列表一致。
         args=(--output "$work/$output" --orientation "$orientation" --dpi "$dpi" --margin "$margin" --order input "${inputs[@]}")
         # WHAT: 结束 PDF 分支；HOW: 完成参数列表；WHY: 后续由同一响应流程返回文件。
@@ -386,7 +480,7 @@ case "$type" in
         # WHAT: 完成局部探测；HOW: 闭合条件；WHY: 两种来源都交给统一的输出流程。
         fi
         # WHAT: 选择结果；HOW: 设置已知视频脚本、文件名和内容类型；WHY: 输出路径由当前任务控制。
-        output=video.mp4 mime=video/mp4 tool=download-video.sh
+        output=video.mp4 tool=download-video.sh
         # WHAT: 传递已校验的视频来源；HOW: 用 --url 指定本地文件或标准化的 B 站链接；WHY: 网页只能选择来源和输出模式，不能传入登录参数。
         args=(--url "$source" --quicktime "$quicktime" --output "$work/$output")
         # WHAT: 完成视频分支；HOW: 结束 case 分支；WHY: 统一开始实际处理。
@@ -397,21 +491,23 @@ esac
 /bin/bash "$scripts/$tool" "${args[@]}" >"$work/report" 2>&1 || fail "$(tail -n 20 "$work/report")"
 # WHAT: 验证生成结果；HOW: 检查文件存在且非空；WHY: 空产物不能当成有效下载。
 [[ -s "$work/$output" ]] || fail '脚本没有生成有效输出。'
-# WHAT: 获取下载大小；HOW: 从系统 stat 读取字节数；WHY: 浏览器可以检测下载是否完整。
-length=$(/usr/bin/stat -f %z "$work/$output") || fail '无法读取输出大小。'
-# WHAT: 保留视频供用户确认保存；HOW: 在私有运行目录创建硬链接并返回编号；WHY: 预览完成后原工作区会被清理，保存时仍需访问完整视频。
-if [[ "$type" == video ]]; then
-    # WHAT: 清理旧预览；HOW: 仅删除运行目录中超过一小时的待保存视频；WHY: 未保存的预览不应随处理次数无限累积。
-    /usr/bin/find "$HG_RUNTIME" -maxdepth 1 -type f -name 'video-????????-????-????-????-????????????.mp4' -mmin +60 -delete
-    # WHAT: 分配结果编号；HOW: 用系统 UUID 区分本次视频；WHY: 多个页面可以独立保存各自的预览。
-    id=$(/usr/bin/uuidgen) || fail '无法创建视频编号。'
-    # WHAT: 暂存处理结果；HOW: 为工作区内的成品创建同盘硬链接；WHY: 不复制视频内容即可保留完整结果。
-    link "$work/$output" "$HG_RUNTIME/video-$id.mp4" || fail '无法暂存视频。'
-    # WHAT: 提供保存凭据；HOW: 在响应头返回编号；WHY: 页面只需提交编号即可保存对应视频。
-    printf 'X-HG-Video-ID: %s\r\n' "$id"
-# WHAT: 完成视频暂存；HOW: 闭合条件；WHY: 图片及 PDF 仍直接通过浏览器下载。
-fi
-# WHAT: 发送下载头；HOW: 标明格式、大小和固定文件名；WHY: 网页可生成文件下载和预览链接。
-printf 'Content-Type: %s\r\nContent-Disposition: attachment; filename="%s"\r\nContent-Length: %s\r\n\r\n' "$mime" "$output" "$length"
-# WHAT: 输出结果内容；HOW: 用 cat 逐字节发送文件；WHY: 避免把二进制文件保存在 Bash 变量中。
-cat "$work/$output"
+# WHAT: 分配结果编号；HOW: 用系统 UUID 生成独立标识；WHY: 同名输出也能在会话内同时保留。
+id=$(/usr/bin/uuidgen) || fail '无法创建结果编号。'
+# WHAT: 准备成品目录；HOW: 在请求工作区创建子目录；WHY: 缩略图和成品必须一起发布。
+mkdir "$work/result" || fail '无法创建缓存目录。'
+# WHAT: 选择缩略图来源；HOW: 默认使用成品，PDF 使用第一页对应的图片；WHY: FFmpeg 能直接读取图片和视频帧。
+thumbnail_source="$work/$output"
+# WHAT: 区分 PDF；HOW: 用按用户顺序排列的第一张图；WHY: 缩略图能显示文档首页内容。
+[[ "$type" != pdf ]] || thumbnail_source=${inputs[0]}
+# WHAT: 生成缩略图；HOW: 取一帧等比缩放到 192 像素以内并写成 JPEG；WHY: 列表无需加载完整媒体文件。
+ffmpeg -v error -nostdin -protocol_whitelist file -i "$thumbnail_source" -frames:v 1 -vf 'scale=192:192:force_original_aspect_ratio=decrease' -update 1 "$work/result/thumb.jpg" >"$work/thumb.log" 2>&1 || fail '无法生成缩略图。'
+# WHAT: 整理输出；HOW: 把成品移入同一目录；WHY: 原始上传文件和处理日志仍由请求清理回收。
+mv "$work/$output" "$work/result/$output" || fail '无法暂存成品。'
+# WHAT: 发布缓存；HOW: 在同一会话内整体改名；WHY: 列表只看到已完成的结果，保留到手动清理或服务停止。
+mv "$work/result" "$HG_RUNTIME/result-$id" || fail '无法保存缓存。'
+# WHAT: 指定已发布的文件；HOW: 选择固定输出名和本次编号；WHY: 后续只读取最终文件属性。
+pending="$HG_RUNTIME/result-$id/$output"
+# WHAT: 返回处理结果；HOW: 发送 JSON 元数据；WHY: 用户预览时再读取完整文件，减少大视频传输。
+printf 'Content-Type: application/json\r\n\r\n'
+# WHAT: 输出成品信息；HOW: 使用列表共用的记录格式；WHY: 页面立即显示新结果。
+result_info

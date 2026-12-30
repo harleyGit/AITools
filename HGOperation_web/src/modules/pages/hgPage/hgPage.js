@@ -71,6 +71,8 @@ async function hgInit(changeMode) {
     const response = await fetch('/api/session', { headers: { 'X-HG-Client': 'web' } });
     hgSession = response.headers.get('X-HG-Session');
     if (!response.ok || !hgSession) throw new Error();
+    window.hgSessionReady = true;
+    window.dispatchEvent(new Event('hg-session-ready'));
     const apps = (await response.text()).split('\0').filter(Boolean).sort((a, b) => a.localeCompare(b, 'zh-CN'));
     for (const button of buttons) button.disabled = false;
     select(buttons[0].dataset.mode);

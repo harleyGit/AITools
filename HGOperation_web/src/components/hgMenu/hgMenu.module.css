@@ -66,6 +66,16 @@
     transform: rotate(45deg);
   }
 
+  .hg-guide {
+    display: grid;
+    place-items: center;
+    width: 18px;
+    height: 18px;
+    border: 1.7px solid currentColor;
+    border-radius: 50%;
+    font: bold 14px/1 Georgia, serif;
+  }
+
   .hg-folder, .hg-picture {
     position: relative;
     width: 18px;

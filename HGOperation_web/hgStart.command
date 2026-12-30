@@ -29,10 +29,12 @@ export HG_SKILLS
 export HG_USER_HOME="$HOME"
 # WHAT: 配置命令搜索路径；HOW: 依次列出 Homebrew 与 macOS 工具目录；WHY: Finder 启动时也能找到 FFmpeg。
 export HG_PATH='/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin'
-# WHAT: 准备临时工作区；HOW: 在系统临时目录创建独立文件夹；WHY: 多次启动不会共用清单或日志。
-HG_RUNTIME=$(mktemp -d "${TMPDIR:-/private/tmp}/hg-web.XXXXXXXX") || exit 1
-# WHAT: 导出运行目录；HOW: 把临时路径交给 HTTP 服务和 CGI；WHY: 只在本次运行期间存放临时文件。
-export HG_RUNTIME
+# WHAT: 准备工具箱临时目录；HOW: 在项目 src 下创建 runtime 并拒绝符号链接；WHY: 运行文件始终留在项目内。
+[[ ! -L "$HG_WEB_ROOT/src/runtime" ]] && mkdir -p "$HG_WEB_ROOT/src/runtime" || exit 1
+# WHAT: 分配独立工作区；HOW: 在 runtime 内创建私有会话目录；WHY: 多次启动不会共用清单或日志。
+HG_RUNTIME=$(mktemp -d "$HG_WEB_ROOT/src/runtime/hg-web.XXXXXXXX") || exit 1
+# WHAT: 导出运行目录；HOW: 同时设置服务路径和子进程临时目录；WHY: Apache、清理脚本和媒体工具使用相同的会话根目录。
+export HG_RUNTIME TMPDIR="$HG_RUNTIME"
 # WHAT: 初始化进程号；HOW: 先置空服务 PID；WHY: 即使配置检查失败也可安全清理。
 server_pid=''
 # WHAT: 定义退出清理；HOW: 将停止服务和回收临时目录集中到函数中；WHY: 所有退出路径都应释放自己的资源。

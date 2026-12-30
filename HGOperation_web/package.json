@@ -1,0 +1,15 @@
+{
+  "name": "hg-operation-web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "esbuild src/modules/pages/hgImageProcessing/hgResults.jsx --bundle --minify --out-extension:.css=.module.css --outfile=src/modules/pages/hgImageProcessing/hgResults.js",
+    "test": "node --test src/components/hg_table/*.test.js"
+  },
+  "devDependencies": {
+    "@swc/core": "1.13.5",
+    "esbuild": "0.25.9",
+    "react": "19.1.1",
+    "react-dom": "19.1.1"
+  }
+}
