@@ -79,12 +79,17 @@
         <label>页边距（300 DPI 像素）<input name="margin" type="number" min="0" max="1200" value="120" required></label>
       </div>
       <div data-panel="video" hidden>
-        <p>选择本地 MP4，或输入已获授权的公开 HTTPS MP4 直链、B 站视频页链接。B 站下载需要 yt-dlp，保留链接中的 p 参数即可选择分 P。</p>
+        <p>输入 B 站视频页或公开 HTTPS MP4 直链，也可选择本地 MP4。下载优先使用当前可用的最高分辨率。B 站链接中的 p 参数指定分 P。</p>
         <div class="hg-fields">
           <label class="hg-wide">视频链接<input name="url" type="url" placeholder="https://www.bilibili.com/video/BV…/?p=5"></label>
           <label class="hg-wide">本地 MP4（最大 100 MB）<input name="video" type="file" accept=".mp4"></label>
           <label>输出方式<select name="quicktime"><option value="on">QuickTime 兼容</option><option value="off">保留编码</option></select></label>
         </div>
+        <details id="hg-bili-login" hidden>
+          <summary>获取 B 站高清画质</summary>
+          <p>匿名下载的画质可能受限。可选用你自己的 B 站登录文件，实际画质取决于账号权限。工具箱只在本次下载使用 B 站登录信息，处理完成后清理临时文件。</p>
+          <label>登录文件（Netscape 格式，最大 1 MB）<input name="biliCookies" type="file" accept=".txt"></label>
+        </details>
       </div>
       <div class="hg-toolbar"><button type="submit" id="hg-generate">生成拼图</button></div>
     </form>

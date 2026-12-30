@@ -54,6 +54,64 @@ if [[ -z ${GATEWAY_INTERFACE:-} ]]; then
 # WHAT: 结束终端入口；HOW: 闭合模式检查；WHY: 只有网页请求继续解析 CGI 参数。
 fi
 
+# WHAT: 识别同源视频播放请求；HOW: 限定本机 GET、视频目标和会话内的随机编号；WHY: 原生播放器可直接按字节读取，避免整段视频先进入浏览器内存。
+if [[ "$REQUEST_METHOD" == GET ]]; then
+    # WHAT: 验证播放来源；HOW: 只接受同源视频元素发出的固定接口请求；WHY: 禁止跨站嵌入、外部导航和其他文件访问。
+    [[ ${HTTP_HOST:-} == 127.0.0.1:47831 && ${HTTP_SEC_FETCH_SITE:-} == same-origin && ${HTTP_SEC_FETCH_DEST:-} == video && "$SCRIPT_NAME" == /api/media && -z ${PATH_INFO:-} ]] || fail '请从本机工具箱预览视频。'
+    # WHAT: 读取成品编号；HOW: 匹配固定查询格式和完整 UUID；WHY: 浏览器不能提交任意文件路径。
+    [[ ${QUERY_STRING:-} =~ ^video=([A-F0-9]{8}-[A-F0-9]{4}-[A-F0-9]{4}-[A-F0-9]{4}-[A-F0-9]{12})$ ]] || fail '视频编号无效。'
+    # WHAT: 确定播放目录；HOW: 只使用已校验的结果编号；WHY: 每次工具箱运行有独立缓存。
+    id=${BASH_REMATCH[1]}
+    # WHAT: 定位视频目录；HOW: 在运行目录内拼接固定前缀和编号；WHY: 每个视频使用独立的播放授权。
+    result="$HG_RUNTIME/result-$id"
+    # WHAT: 校验预览授权；HOW: 检查会话内的预览令牌与浏览器的专用 Cookie；WHY: 原生视频请求不能设置自定义会话头。
+    [[ -d "$result" && ! -L "$result" && -f "$result/preview-key" && ! -L "$result/preview-key" ]] || fail '请重新打开视频预览。'
+    # WHAT: 读取授权值；HOW: 从已认证的预览请求生成的文件读取随机令牌；WHY: 会话凭据无需放入 URL。
+    key=$(cat "$result/preview-key") || fail '视频预览授权已失效。'
+    # WHAT: 核对播放凭据；HOW: 比对完整 Cookie 项和令牌格式；WHY: 防止用其他结果的授权访问视频。
+    [[ "$key" =~ ^[A-F0-9-]{36}$ && "; ${HTTP_COOKIE:-};" == *"; HGPreview_$id=$key;"* ]] || fail '请重新打开视频预览。'
+    # WHAT: 定位视频；HOW: 只读取缓存内的普通 MP4 文件；WHY: 已清理的文件和符号链接不能播放。
+    pending="$result/video.mp4"
+    # WHAT: 校验文件；HOW: 确认视频存在且非空；WHY: 防止向播放器返回空文件。
+    [[ -f "$pending" && -s "$pending" && ! -L "$pending" ]] || fail '视频已清理。'
+    # WHAT: 获取总长度；HOW: 使用 stat 读取实际字节数；WHY: 浏览器需要知道可读范围。
+    length=$(/usr/bin/stat -f %z "$pending") || fail '无法读取视频大小。'
+    # WHAT: 设置默认播放区间；HOW: 从首字节到最后一个字节；WHY: 普通请求仍可读取完整视频。
+    start=0 end=$((length - 1))
+    # WHAT: 处理播放器的区间请求；HOW: 解析单个字节范围；WHY: CGI 需要明确返回 206 才能支持跳转播放。
+    if [[ -n ${HTTP_RANGE:-} ]]; then
+        # WHAT: 校验范围写法；HOW: 只接受有界的十进制位置和可选结束位置；WHY: 防止算术表达式或超长整数进入计算。
+        [[ "$HTTP_RANGE" =~ ^bytes=([0-9]{1,12})-([0-9]{0,12})$ ]] || fail '视频播放范围无效。'
+        # WHAT: 读取区间起点；HOW: 指定十进制解析防止前导零按八进制处理；WHY: 字节偏移量应与浏览器请求一致。
+        start=$((10#${BASH_REMATCH[1]}))
+        # WHAT: 读取可选终点；HOW: 缺省时使用文件末尾；WHY: 播放器通常仅指定起点。
+        [[ -z ${BASH_REMATCH[2]} ]] || end=$((10#${BASH_REMATCH[2]}))
+        # WHAT: 限制区间终点；HOW: 将超出文件长度的范围截断到最后一字节；WHY: 响应长度必须与实际可读内容一致。
+        ((end < length)) || end=$((length - 1))
+        # WHAT: 拒绝不可满足的范围；HOW: 检查起点是否超过终点；WHY: 避免空区间或负数长度。
+        if ((start > end)); then
+            # WHAT: 告知范围错误；HOW: 返回 416 和完整大小；WHY: 浏览器能据此修正请求。
+            printf 'Status: 416 Range Not Satisfiable\r\nContent-Range: bytes */%s\r\n\r\n' "$length"
+            # WHAT: 结束无效请求；HOW: 正常退出；WHY: 无需读取媒体数据。
+            exit 0
+        # WHAT: 完成范围校验；HOW: 闭合条件；WHY: 有效请求继续构造响应。
+        fi
+        # WHAT: 标记部分内容；HOW: 返回 206 和实际起止字节；WHY: 浏览器据此定位播放进度。
+        printf 'Status: 206 Partial Content\r\nContent-Range: bytes %s-%s/%s\r\n' "$start" "$end" "$length"
+    # WHAT: 完成范围解析；HOW: 闭合条件；WHY: 所有有效请求共用流式输出。
+    fi
+    # WHAT: 计算返回长度；HOW: 按闭区间计算字节数；WHY: 结束字节也应包含在内。
+    bytes=$((end - start + 1))
+    # WHAT: 返回预览流；HOW: 提供 MP4 类型、字节范围能力和实际长度；WHY: 播放器可按需缓冲并跳转。
+    printf 'Content-Type: video/mp4\r\nAccept-Ranges: bytes\r\nContent-Length: %s\r\n\r\n' "$bytes"
+    # WHAT: 处理正常断管；HOW: 以 head 的输出状态为准；WHY: 读取指定字节后上游可能收到 SIGPIPE。
+    set +o pipefail
+    # WHAT: 输出指定区间；HOW: 用 tail 定位起点并由 head 限制长度；WHY: 避免将完整视频读入内存。
+    tail -c "+$((start + 1))" "$pending" | head -c "$bytes"
+    # WHAT: 结束播放请求；HOW: 返回读取状态；WHY: 播放无需进入上传处理流程。
+    exit $?
+# WHAT: 结束播放分支；HOW: 闭合条件；WHY: 其他请求继续使用原有会话校验。
+fi
 # WHAT: 校验浏览器请求；HOW: 比对主机、Origin、方法和会话；WHY: 阻止外部网站发起本机媒体处理。
 [[ ${HTTP_HOST:-} == 127.0.0.1:47831 && ${HTTP_ORIGIN:-} == http://127.0.0.1:47831 && ${HTTP_X_HG_SESSION:-} == "$HG_SESSION" && "$REQUEST_METHOD" == POST && "$SCRIPT_NAME" == /api/media && -z ${PATH_INFO:-} ]] || fail '请从本机工具箱打开媒体页面。'
 # WHAT: 限制上传请求；HOW: 要求二进制类型且请求体最多 100 MiB；WHY: 上传内容无需被解释成表单或命令。
@@ -111,13 +169,23 @@ result_info() {
     local details
     # WHAT: 获取文件属性；HOW: 用固定格式返回两个数字；WHY: 列表按实际文件排序并展示磁盘占用。
     details=$(/usr/bin/stat -f '"size":%z,"created":%m' "$pending") || return 1
+    # WHAT: 识别视频成品；HOW: 按固定文件名选择 MP4；WHY: 图片和 PDF 不需要视频流信息。
+    if [[ "$output" == video.mp4 ]]; then
+        # WHAT: 读取实际分辨率；HOW: 用 ffprobe 读取首条真实视频流的宽高；WHY: 网页标称画质可能与实际可用的视频流不同。
+        local resolution
+        # WHAT: 探测本机文件；HOW: 只允许本地 MP4 并以 x 分隔宽高；WHY: 旧缓存也能显示真实尺寸。
+        resolution=$(ffprobe -v error -protocol_whitelist file -format_whitelist mov -select_streams V:0 -show_entries stream=width,height -of csv=p=0:s=x "$pending" 2>/dev/null)
+        # WHAT: 附加画面尺寸；HOW: 仅接受数字宽高；WHY: 避免异常元数据破坏列表 JSON。
+        [[ ! "$resolution" =~ ^[0-9]+x[0-9]+$ ]] || details+=",\"resolution\":\"$resolution\""
+    # WHAT: 结束视频探测；HOW: 闭合条件；WHY: 其他类型沿用现有属性。
+    fi
     # WHAT: 输出一条记录；HOW: 写入编号、名称及属性；WHY: 页面使用编号进行后续操作。
     printf '{"id":"%s","name":"%s",%s}' "$id" "$output" "$details"
     # WHAT: 完成条目输出；HOW: 闭合函数；WHY: 列表和生成结果使用同一结构。
 }
 
 # WHAT: 处理缓存请求；HOW: 限定操作类型并检查空文件列表及正文边界；WHY: 缓存操作无需重新上传媒体。
-if [[ "$type" =~ ^(list|preview|thumbnail|save|clear)$ ]]; then
+if [[ "$type" =~ ^(list|preview|stream|thumbnail|save|clear)$ ]]; then
     # WHAT: 验证请求体；HOW: 要求仅包含元数据；WHY: 拒绝附加的未声明数据。
     ((count == 0 && offset == CONTENT_LENGTH + 1)) || fail '缓存请求无效。'
     # WHAT: 查询本次会话的全部结果；HOW: 只枚举运行目录内的成品目录；WHY: 其他会话和清理计划不可见。
@@ -169,6 +237,34 @@ if [[ "$type" =~ ^(list|preview|thumbnail|save|clear)$ ]]; then
         # WHAT: 结束清理；HOW: 立即退出；WHY: 已删除的条目不再用于其他操作。
         exit 0
     # WHAT: 完成清理分支；HOW: 闭合条件；WHY: 其他操作继续使用成品。
+    fi
+    # WHAT: 授权浏览器播放视频；HOW: 在已认证的 POST 中生成独立令牌并设置专用 Cookie；WHY: 播放器可在不暴露会话凭据的情况下读取视频。
+    if [[ "$type" == stream ]]; then
+        # WHAT: 限制授权范围；HOW: 只允许已验证的 MP4；WHY: 图片和 PDF 继续使用普通预览。
+        [[ "$output" == video.mp4 ]] || fail '仅支持视频播放。'
+        # WHAT: 创建预览令牌；HOW: 首次播放时用 uuidgen 生成独立编号；WHY: 多个标签页预览同一视频时保持已有授权有效。
+        if [[ ! -e "$result/preview-key" ]]; then
+            # WHAT: 记录播放权限；HOW: 在受保护的缓存目录内独占创建令牌文件；WHY: 清理缓存时同步移除权限。
+            (
+                # WHAT: 禁止覆盖令牌；HOW: 仅在子进程中设置 noclobber；WHY: 并发预览不能改写已有授权。
+                set -C
+                # WHAT: 写入令牌；HOW: 通过系统 uuidgen 输出随机值；WHY: 文件编号本身不能用于访问视频。
+                /usr/bin/uuidgen >"$result/preview-key"
+                # WHAT: 检查授权结果；HOW: 以子进程退出码判断创建是否成功；WHY: 失败时不能返回可用的播放地址。
+            ) || fail '无法授权视频预览。'
+        # WHAT: 完成令牌创建；HOW: 闭合条件；WHY: 再次打开时使用原令牌。
+        fi
+        # WHAT: 读取播放凭据；HOW: 排除符号链接并校验 UUID；WHY: 响应头只能包含预期的安全字符。
+        [[ -f "$result/preview-key" && ! -L "$result/preview-key" ]] || fail '无法授权视频预览。'
+        # WHAT: 获取令牌；HOW: 读取该视频的授权文件；WHY: 不向前端暴露工具箱会话标识。
+        key=$(cat "$result/preview-key") || fail '无法读取播放凭据。'
+        # WHAT: 验证令牌内容；HOW: 只允许大写十六进制字符与连字符；WHY: 确保写入响应头的值格式安全。
+        [[ "$key" =~ ^[A-F0-9-]{36}$ ]] || fail '播放凭据无效。'
+        # WHAT: 发送播放凭据；HOW: 设置仅限媒体接口的独立 HttpOnly 同站 Cookie；WHY: 不同视频可同时播放，凭据不进入页面脚本和 URL。
+        printf 'Status: 204 No Content\r\nSet-Cookie: HGPreview_%s=%s; Path=/api/media; HttpOnly; SameSite=Strict\r\n\r\n' "$id" "$key"
+        # WHAT: 完成播放授权；HOW: 返回空响应；WHY: 实际数据由浏览器按需请求。
+        exit 0
+    # WHAT: 结束授权分支；HOW: 闭合条件；WHY: 普通预览继续使用现有流程。
     fi
     # WHAT: 提供预览数据；HOW: 以固定类型返回成品或缩略图；WHY: 预览只在用户点击时读取完整文件。
     if [[ "$type" == preview || "$type" == thumbnail ]]; then
@@ -250,6 +346,8 @@ for ((i = 0; i < count; i++)); do
         collage:png | collage:jpg | collage:jpeg | collage:webp | collage:bmp | collage:tif | collage:tiff | pdf:png | pdf:jpg | pdf:jpeg | pdf:webp | pdf:bmp | pdf:tif | pdf:tiff) ;;
         # WHAT: 允许 MP4 视频；HOW: 将视频上传后缀限制为 mp4；WHY: 后续强制按 MP4 容器读取。
         video:mp4) ;;
+        # WHAT: 接收可选的 B 站登录文件；HOW: 只接收小型 TXT 文件并在视频分支校验站点；WHY: 登录数据只能用于用户主动选择的 B 站下载。
+        video:txt) ((size <= 1048576)) || fail 'B 站登录文件不能超过 1 MB。' ;;
         # WHAT: 拒绝不支持的格式；HOW: 在默认分支返回提示；WHY: 扩展名也用来构造临时文件路径。
         *) fail '不支持此文件格式。' ;;
             # WHAT: 完成扩展名验证；HOW: 关闭分支；WHY: 后续可安全使用规范化后缀。
@@ -357,6 +455,8 @@ select_video_source() {
         return 0
     # WHAT: 完成视频页识别；HOW: 闭合条件；WHY: 其他输入继续按公开直链规则检查。
     fi
+    # WHAT: 限制登录文件用途；HOW: 在直链下载前拒绝带登录信息的请求；WHY: 只允许已验证的 B 站视频页使用登录文件。
+    [[ ! -f "$work/bili-cookies.txt" ]] || fail '登录文件仅适用于 B 站视频页。'
     # WHAT: 处理公开直链；HOW: 将链接和本地目标路径传入受限下载函数；WHY: 直链仍需经过原有的公网 IPv4 和证书校验。
     download_mp4 "$source" "$url"
     # WHAT: 结束来源选择；HOW: 闭合函数；WHY: 调用方可按来源执行本地探测或网页下载。
@@ -469,8 +569,18 @@ case "$type" in
         [[ "$quicktime" == on || "$quicktime" == off ]] || fail '无效的视频输出方式。'
         # WHAT: 准备输入位置；HOW: 使用上传 MP4 的固定路径；WHY: 下载和本地上传共用后续校验。
         source="$work/1.mp4"
-        # WHAT: 选择远程视频来源；HOW: 无上传文件时解析 B 站视频页或下载公开直链；WHY: 原始网页地址不直接交给媒体工具。
-        ((count != 0)) || select_video_source
+        # WHAT: 区分本地视频与可选登录文件；HOW: 本地 MP4 以外的请求走原有链接校验；WHY: 防止把登录文件当作视频或发送到其他站点。
+        if [[ ! -f "$source" ]]; then
+            # WHAT: 校验登录文件用途；HOW: 有 TXT 文件时要求标准 B 站链接；WHY: 禁止在直链或其他站点使用登录信息。
+            if [[ -f "$work/1.txt" ]]; then
+                # WHAT: 筛选 B 站登录信息；HOW: 仅保留 Netscape 文件中的 B 站 SESSDATA，忽略其他站点和字段；WHY: 下载工具只需要本次请求的登录凭据。
+                LC_ALL=C awk -F '\t' 'BEGIN { print "# Netscape HTTP Cookie File" } { sub(/\r$/, "") } NF == 7 && $1 ~ /^(#HttpOnly_)?\.?bilibili\.com$/ && $6 == "SESSDATA" && length($7) > 0 { print; found=1 } END { if (!found) exit 1 }' "$work/1.txt" >"$work/bili-cookies.txt" || fail '请提供含有效 B 站登录信息的 Netscape 格式 TXT 文件。'
+            # WHAT: 完成登录文件检查；HOW: 闭合条件；WHY: 无登录文件时继续匿名处理。
+            fi
+            # WHAT: 选择远程来源；HOW: 复用标准 B 站链接和公网 MP4 直链校验；WHY: 保留原有分 P 及下载限制。
+            select_video_source
+        # WHAT: 完成来源选择；HOW: 闭合条件；WHY: 本地上传走后续 MP4 检查。
+        fi
         # WHAT: 区分本地输入；HOW: 仅对上传或直链下载的文件执行入口探测；WHY: B 站链接由视频脚本先下载再探测。
         if [[ "$source" == "$work/1.mp4" ]]; then
             # WHAT: 检查 MP4 容器；HOW: 仅允许 mov 解复用器和本地文件协议；WHY: 拒绝伪装成 MP4 的其他输入。
@@ -481,8 +591,10 @@ case "$type" in
         fi
         # WHAT: 选择结果；HOW: 设置已知视频脚本、文件名和内容类型；WHY: 输出路径由当前任务控制。
         output=video.mp4 tool=download-video.sh
-        # WHAT: 传递已校验的视频来源；HOW: 用 --url 指定本地文件或标准化的 B 站链接；WHY: 网页只能选择来源和输出模式，不能传入登录参数。
+        # WHAT: 传递已校验的视频来源；HOW: 用 --url 指定本地文件或标准化的 B 站链接；WHY: 不允许浏览器传入任意脚本参数。
         args=(--url "$source" --quicktime "$quicktime" --output "$work/$output")
+        # WHAT: 使用已授权的 B 站登录信息；HOW: 仅在本次请求生成筛选文件时添加 --cookies；WHY: 处理完毕后工作区自动回收，不保存登录态。
+        [[ ! -f "$work/bili-cookies.txt" ]] || args+=(--cookies "$work/bili-cookies.txt")
         # WHAT: 完成视频分支；HOW: 结束 case 分支；WHY: 统一开始实际处理。
         ;;
         # WHAT: 完成选项处理；HOW: 关闭 case；WHY: 所有输出路径均已确定。

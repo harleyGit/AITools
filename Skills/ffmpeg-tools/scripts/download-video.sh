@@ -169,8 +169,16 @@ download_with_ytdlp() {
         authentication+=(--cookies "$MEDIA_WORK_DIR/cookies.txt")
     # WHAT: 完成认证参数准备；HOW: 闭合 if；WHY: 下载调用可只携带用户指定的认证选项。
     fi
-    # WHAT: 下载单个网页视频或流；HOW: 优先请求 720p 及以下并在合并后取得真实结果路径，忽略本地配置且保留证书检查；WHY: 可处理不同容器，也不会把 URL 和凭据写进调用日志。
-    if SOURCE=$(yt-dlp --ignore-config "${web_options[@]+"${web_options[@]}"}" --no-playlist --no-overwrites --no-part --no-simulate --print after_move:filepath -f 'bv*[height<=720]+ba/b[height<=720]/b' --merge-output-format mp4 --embed-metadata --downloader-args 'ffmpeg_i:-tls_verify 1' "${authentication[@]+"${authentication[@]}"}" -o "${MEDIA_WORK_DIR//%/%%}/source.%(ext)s" -- "$URL" 2>"$MEDIA_WORK_DIR/yt-dlp.log"); then
+    # WHAT: 选择可用画质；HOW: 先按分辨率排序，同等分辨率优先选择 H.264 和 AAC；WHY: 保留画面尺寸并尽量避免二次压缩和转码开销。
+    local format_order='res,vcodec:h264,acodec:aac'
+    # WHAT: 处理原编码选项；HOW: 关闭兼容转换时选用同分辨率下的高压缩率编码；WHY: 可以直接保留体积较小的原始视频流。
+    if [[ "$QUICKTIME_MODE" == off ]]; then
+        # WHAT: 优先选用高效视频编码；HOW: 使用 yt-dlp 的默认编码顺序；WHY: 原编码模式无须为 QuickTime 优先选择 H.264。
+        format_order='res,vcodec,acodec:aac'
+    # WHAT: 结束排序设置；HOW: 闭合条件；WHY: 两种模式都优先保证分辨率。
+    fi
+    # WHAT: 下载单个网页视频或流；HOW: 选择最高可用画质和音频，合并后取得真实路径并保留证书检查；WHY: 支持分轨及单文件来源，避免把 URL 和凭据写进调用日志。
+    if SOURCE=$(yt-dlp --ignore-config "${web_options[@]+"${web_options[@]}"}" --no-playlist --no-overwrites --no-part --no-simulate --print after_move:filepath -f 'bv*+ba/b' -S "$format_order" --merge-output-format mp4 --embed-metadata --downloader-args 'ffmpeg_i:-tls_verify 1' "${authentication[@]+"${authentication[@]}"}" -o "${MEDIA_WORK_DIR//%/%%}/source.%(ext)s" -- "$URL" 2>"$MEDIA_WORK_DIR/yt-dlp.log"); then
         # WHAT: 校验下载文件的位置和类型；HOW: 用 -ef 比较父目录与工作区，再检查文件名、普通文件和符号链接；WHY: yt-dlp 会合并路径中的重复斜杠，同一目录可能有不同的路径写法。
         [[ "${SOURCE%/*}" -ef "$MEDIA_WORK_DIR" && "${SOURCE##*/}" == source.* && -f "$SOURCE" && ! -L "$SOURCE" ]] || media_error 'yt-dlp did not report a usable downloaded file.'
         # WHAT: 统一后续处理的路径；HOW: 用工作区路径和已验证的文件名重建来源；WHY: 直接发布时能识别暂存文件并避免重复复制。
@@ -409,8 +417,8 @@ VIDEO_OPTIONS=(-c:v copy) AUDIO_OPTIONS=(-c:a copy) NEEDS_PROCESSING=0
 if [[ "$QUICKTIME_MODE" == on ]]; then
     # WHAT: 核对视频是否为常见的八位 4:2:0 H.264；HOW: 比较 ffprobe 返回的编码和像素格式组合；WHY: 只在编码或采样格式不兼容时重编码视频。
     if [[ "$VIDEO_INFO" != h264,yuv420p && "$VIDEO_INFO" != h264,yuvj420p ]]; then
-        # WHAT: 配置兼容的视频编码设置；HOW: 选择 libx264 和 yuv420p，用 pad 将宽高补齐到偶数；WHY: 4:2:0 编码器需要偶数边长，补边可保留原始画面。
-        VIDEO_OPTIONS=(-c:v libx264 -pix_fmt yuv420p -vf 'pad=ceil(iw/2)*2:ceil(ih/2)*2')
+        # WHAT: 配置兼容的视频编码设置；HOW: 用 libx264 三线程、12 帧前瞻和默认质量档编码，必要时补齐奇数边长；WHY: 降低高清转码的帧缓冲占用并保留画面尺寸。
+        VIDEO_OPTIONS=(-c:v libx264 -threads:v 3 -x264-params rc-lookahead=12 -pix_fmt yuv420p -vf 'pad=ceil(iw/2)*2:ceil(ih/2)*2')
         # WHAT: 记录需要处理视频流；HOW: 将兼容处理标志设为一；WHY: 已有容器即使正确也需要按新编码写出。
         NEEDS_PROCESSING=1
     # WHAT: 完成视频轨判断；HOW: 闭合内层 if；WHY: 可分别检查每条音频轨。
@@ -450,8 +458,8 @@ RESULT="$MEDIA_WORK_DIR/result.$TARGET_EXT"
 if ((NEEDS_PROCESSING)); then
     # WHAT: 确认格式处理器可用；HOW: 仅在此路线中查找 ffmpeg；WHY: 已兼容的本地文件只需要 ffprobe 探测后复制。
     media_require ffmpeg
-    # WHAT: 重新封装并按需转换轨道；HOW: 只映射真实视频和音轨，应用每轨设置并启用 faststart；WHY: 生成的 MP4 或 MOV 能用常见播放器打开，且无需重编码兼容轨。
-    ffmpeg -hide_banner -loglevel error -nostdin -xerror -n -protocol_whitelist file -format_whitelist "$VIDEO_FORMATS" -i "$SOURCE" -map 0:V:0 -map '0:a?' "${VIDEO_OPTIONS[@]}" "${AUDIO_OPTIONS[@]}" -movflags +faststart -f "$TARGET_EXT" "$RESULT"
+    # WHAT: 重新封装并按需转换轨道；HOW: 限制视频解码线程为二，映射真实视频和音轨并启用 faststart；WHY: 限制高清解码缓冲并避免重编码兼容轨。
+    ffmpeg -hide_banner -loglevel error -nostdin -xerror -n -protocol_whitelist file -format_whitelist "$VIDEO_FORMATS" -threads:v 2 -i "$SOURCE" -map 0:V:0 -map '0:a?' "${VIDEO_OPTIONS[@]}" "${AUDIO_OPTIONS[@]}" -movflags +faststart -f "$TARGET_EXT" "$RESULT"
 # WHAT: 处理已经暂存的下载结果；HOW: 检查无需处理的源是否位于私有工作区；WHY: 同盘下载文件可直接发布，避免再占一份磁盘空间。
 elif [[ "$SOURCE" == "$MEDIA_WORK_DIR"/* ]]; then
     # WHAT: 选用已下载的完整文件；HOW: 将其作为待发布结果；WHY: 保留原媒体字节，无需为同一下载文件复制。

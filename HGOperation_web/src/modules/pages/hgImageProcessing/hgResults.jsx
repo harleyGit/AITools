@@ -76,7 +76,9 @@ function Results() {
   useEffect(() => {
     if (!preview) return;
     dialog.current.showModal();
-    return () => URL.revokeObjectURL(preview.url);
+    return () => {
+      if (preview.url.startsWith('blob:')) URL.revokeObjectURL(preview.url);
+    };
   }, [preview]);
 
   async function act(type, item) {
@@ -85,10 +87,11 @@ function Results() {
     setBusy(true);
     setStatus(type === 'save' ? '正在保存到桌面…' : type === 'preview' ? '正在加载预览…' : '正在清理缓存…');
     try {
-      const response = await request(type, item.id);
+      const stream = type === 'preview' && item.name.endsWith('.mp4');
+      const response = await request(stream ? 'stream' : type, item.id);
       if (type === 'preview') {
-        const blob = await response.blob();
-        setPreview({ name: item.name, url: URL.createObjectURL(blob) });
+        const url = stream ? `/api/media?video=${item.id}` : URL.createObjectURL(await response.blob());
+        setPreview({ name: item.name, url });
         setStatus('');
       } else if (type === 'save') {
         setStatus(`已保存到桌面 · ${await response.text()}`);
@@ -106,7 +109,9 @@ function Results() {
 
   const columns = [
     { title: '缩略图', key: 'thumbnail', width: 120, render: (_, item) => <Thumbnail item={item} onPreview={row => act('preview', row)} /> },
-    { title: '文件名', dataIndex: 'name', align: 'left', minWidth: 140 },
+    { title: '文件名', dataIndex: 'name', align: 'left', minWidth: 140, render: (name, item) => (
+      <div>{name}{item.resolution && <div><small>{item.resolution.replace('x', ' × ')}</small></div>}</div>
+    ) },
     { title: '大小', dataIndex: 'size', width: 110, render: sizeLabel },
     { title: '生成时间', dataIndex: 'created', width: 166, render: value => time.format(value * 1000) },
     { title: '操作', key: 'actions', width: 238, render: (_, item) => (
